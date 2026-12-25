@@ -13,7 +13,13 @@ layout(location=LAB_LOC_CAMERA) flat out vec4 labCamera;    // xyz eye, or view 
 #include <modelcore:wire.glsl>
 #include <modelcore:tile.glsl>
 #include <modelcore:scene.glsl>
+#ifdef LAB_ENABLE_RASTER
+#include <modelcore:raster.glsl>
+#endif
 void labCheckProxy(){
+#ifdef LAB_ENABLE_RASTER
+    if(labCheckRaster())return;
+#endif
     labWire[0]=labWire[1]=labWire[2]=uvec4(0u);
     labCamera=labAnchor[0]=labAnchor[1]=vec4(0.);
 #ifndef LAB_SHARE
