@@ -39,8 +39,7 @@ public final class Affine {
         else { x=Math.atan2(r[9],r[10]); z=Math.atan2(r[4],r[0]); }
         return new double[]{Math.toDegrees(x),Math.toDegrees(y),Math.toDegrees(z)};
     }
-    static void global(double[] world,int p,double[] m,double[] pivot,double[] state,int offset) {
-        double[] frame=new double[9];
+    static void global(double[] world,int p,double[] m,double[] pivot,double[] state,int offset,double[] frame) {
         double dot=0;
         for(int j=0;j<2;j++) {
             double norm=0;
@@ -63,13 +62,21 @@ public final class Affine {
         for(int r=0;r<3;r++) m[4*r+3]=pivot[r]+state[offset+3+r]
             -m[4*r]*pivot[0]-m[4*r+1]*pivot[1]-m[4*r+2]*pivot[2];
     }
-    private static double[] quaternion(Molang.Expr[] key,double t,double life) {
+    private static void quaternion(Molang.Expr[] key,double t,double life,double[] out) {
         double x=Math.toRadians(key[0].at(t,life))/2,y=Math.toRadians(key[1].at(t,life))/2,z=Math.toRadians(key[2].at(t,life))/2;
         double a=Math.sin(x),b=Math.sin(y),c=Math.sin(z),d=Math.cos(x),e=Math.cos(y),f=Math.cos(z);
-        return new double[]{a*e*f-d*b*c,d*b*f+a*e*c,d*e*c-a*b*f,d*e*f+a*b*c};
+        out[0]=a*e*f-d*b*c; out[1]=d*b*f+a*e*c; out[2]=d*e*c-a*b*f; out[3]=d*e*f+a*b*c;
     }
-    static void slerp(double[] base,Molang.Expr[] a,Molang.Expr[] b,double t,double life,double f,double[] state,int offset) {
-        double[] q=quaternion(a,t,life),r=quaternion(b,t,life);
+    private static void euler(double[] r,double[] out,int at) {
+        double y=Math.asin(Math.clamp(-r[8],-1,1)),x,z;
+        if(Math.abs(Math.cos(y))<1e-8) { x=0; z=Math.atan2(-r[1],r[5]); }
+        else { x=Math.atan2(r[9],r[10]); z=Math.atan2(r[4],r[0]); }
+        out[at]=Math.toDegrees(x); out[at+1]=Math.toDegrees(y); out[at+2]=Math.toDegrees(z);
+    }
+    static void slerp(double[] base,Molang.Expr[] a,Molang.Expr[] b,double t,double life,double f,
+                      double[] state,int offset,double[] q,double[] r,double[] m,double[] turn,
+                      double[] out,double[] zero) {
+        quaternion(a,t,life,q); quaternion(b,t,life,r);
         double dot=0;
         for(int i=0;i<4;i++) dot+=q[i]*r[i];
         double theta=Math.acos(Math.min(1,Math.abs(dot)));
@@ -77,11 +84,11 @@ public final class Affine {
         double h=Math.copySign(theta<1e-9?f:Math.sin(f*theta)/Math.sin(theta),dot);
         for(int i=0;i<4;i++) q[i]=q[i]*l+r[i]*h;
         double x=q[0],y=q[1],z=q[2],w=q[3];
-        double[] m={1-2*(y*y+z*z),2*(x*y-z*w),2*(x*z+y*w),0,
-            2*(x*y+z*w),1-2*(x*x+z*z),2*(y*z-x*w),0,
-            2*(x*z-y*w),2*(y*z+x*w),1-2*(x*x+y*y),0};
-        double[] out=new double[12];
-        compose(rotation(new double[3],base),0,m,0,out,0);
-        System.arraycopy(euler(out),0,state,offset,3);
+        m[0]=1-2*(y*y+z*z); m[1]=2*(x*y-z*w); m[2]=2*(x*z+y*w); m[3]=0;
+        m[4]=2*(x*y+z*w); m[5]=1-2*(x*x+z*z); m[6]=2*(y*z-x*w); m[7]=0;
+        m[8]=2*(x*z-y*w); m[9]=2*(y*z+x*w); m[10]=1-2*(x*x+y*y); m[11]=0;
+        set(turn,0,zero,base,0,null);
+        compose(turn,0,m,0,out,0);
+        euler(out,state,offset);
     }
 }

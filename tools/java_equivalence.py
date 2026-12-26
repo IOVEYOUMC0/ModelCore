@@ -270,6 +270,95 @@ def gpu_compare(java_dist, python_pack, tags, clothing):
         return render(Path(work), java_dist, python_pack, tags, clothing, programs)
 
 
+def probe_pixels(work, programs, jobs, textures, differences):
+    """Replay exactly the differing rays. Instrument copies of the expanded shader only."""
+    variants, probes = {}, []
+    for name, (vert, frag) in programs.items():
+        debug = frag.replace("vec4 labArtwork(", "vec2 probeUV; vec4 labArtwork(").replace(
+            "int book=(head>>19)&3;", "probeUV=uv; int book=(head>>19)&3;")
+        debug = debug.replace("vec4 labModel(", "int probe=0; vec4 labModel(")
+        debug = debug.replace("vec4 labPixel=labDraw();", """vec4 labPixel=labDraw();
+        LAB_OUTPUT=vec4(vec3(probe&255,(probe>>8)&255,(probe>>16)&255)/255.,1.);
+        return;""")
+        for axis in ("start.x", "start.y", "start.z", "ray.x", "ray.y", "ray.z"):
+            marker = "vec3 inv=labSafeInv(ray),a=(labLow.xyz-start)*inv"
+            assert marker in debug
+            ray_debug = debug.replace(marker, f"probe=floatBitsToInt({axis}); "+marker)
+            variants[name+axis] = vert, ray_debug.replace(
+                "(probe>>16)&255)/255.,1.", "(probe>>16)&255)/255.,float((probe>>24)&255)/255.")
+        for kind, expr in {
+            "hit": "1+hit.prim+((hit.place>>16)<<20)",
+            "depth": "int(round(hit.t*16384.))",
+            "uv": "1+int(floor(probeUV.x))+(int(floor(probeUV.y))<<12)",
+            "edge": "int(round(fract(probeUV.x)*4095.))+(int(round(fract(probeUV.y)*4095.))<<12)",
+            "alpha": "int(round(paint.a*255.))+(1<<8)",
+        }.items():
+            marker = "vec4 paint=labSurface(hit,normal,glow);"
+            assert marker in debug and "probeUV=uv;" in debug
+            variants[name+kind] = vert, debug.replace(marker, marker+" if(layer==0) probe="+expr+";")
+        # Tie-policy control. Only the primitive preference changes, never the acceptance threshold.
+        hit = variants[name+"hit"][1]
+        assert "i>hit.prim?" in hit
+        variants[name+"reverse"] = vert, hit.replace("i>hit.prim?", "i<hit.prim?")
+    for job in jobs:
+        if job["name"].rsplit("|", 1)[0] not in differences:
+            continue
+        draw = job["draws"][0]
+        for kind in ("hit", "depth", "uv", "edge", "alpha", "reverse",
+                     "start.x", "start.y", "start.z", "ray.x", "ray.y", "ray.z"):
+            probes.append(dict(job, name=job["name"]+kind, draws=[
+                dict(draw, program=draw["program"]+kind, blend=False)]))
+    if not probes:
+        return []
+    _, images, _ = gl.run(variants, textures, probes, work / "probes")
+    def info(key, x, y):
+        def value(kind):
+            r, g, b = map(int, images[key+kind][y, x, :3])
+            return r + (g << 8) + (b << 16)
+        if not value("hit"):
+            return None
+        edge = value("edge")
+        uv = value("uv")-1
+        return dict(primitive=(value("hit") & 1048575)-1, side=value("hit") >> 20,
+                    depth=value("depth")/16384, uv=[uv & 4095, uv >> 12],
+                    fraction=[edge & 4095, edge >> 12], alpha=value("alpha") & 255,
+                    tie=value("hit") != value("reverse"))
+    result = []
+    for key, coords in differences.items():
+        tag, seconds = key.split("|")
+        clock = float(seconds)
+        rays = {}
+        for kind in ("java", "python"):
+            tile = Tile(Image.open(textures[f"{tag}-{kind}"]).convert("RGBA"))
+            phase = float(np.float32(clock/1200)*np.float32(tile.clip(0)["rate"])) % 1
+            scene = decoded_scene(tile, 0, phase, clock)
+            def vector(field):
+                return np.column_stack([images[key+"|"+kind+field+"."+axis][coords[:, 0], coords[:, 1]]
+                                        .copy().view("<f4") for axis in "xyz"])
+            start, direction = vector("start"), vector("ray")
+            np.testing.assert_allclose(np.linalg.norm(direction, axis=1), 1, atol=1e-5)
+            hits = scene.trace(start, direction, near=.01)
+            mask, depth, *_ = hits.nearest()
+            rays[kind] = [float(z) if m else None for m, z in zip(mask, depth)]
+        for i, (y, x) in enumerate(coords):
+            a, b = (info(key+"|"+k, x, y) for k in ("java", "python"))
+            if not a or not b:
+                reason = "coverage"
+            elif a["tie"] or b["tie"]:
+                reason = "coplanar-candidate"
+            elif a["alpha"] < 255 or b["alpha"] < 255:
+                reason = "alpha-layer"
+            elif a["side"] != b["side"] or abs(a["depth"]-b["depth"]) > .07:
+                reason = "surface-change"
+            elif a["uv"] != b["uv"]:
+                reason = "uv-cell"
+            else:
+                reason = "shading"
+            result.append(dict(frame=key, x=int(x), y=int(y), java=a, python=b, cause=reason,
+                               bruteDepth={k: v[i] for k, v in rays.items()}))
+    return result
+
+
 def render(work, java_dist, python_pack, tags, clothing, programs):
     white = work / "white.png"
     Image.new("RGBA", (4, 4), (255, 255, 255, 255)).save(white)
@@ -290,17 +379,22 @@ def render(work, java_dist, python_pack, tags, clothing, programs):
                                gl.gui_blocks(480, 270, seconds), attributes=gl.TEXT)
                 jobs.append(dict(name=f"{tag}|{seconds}|{kind}", width=480, height=270, draws=[draw]))
     _, images, _ = gl.run(programs, textures, jobs, work / "gl")
+    differences = {}
     rows = {}
     for tag, folder in all_tags:
         for seconds in (0, .58, 1.73):
             a, b = images[f"{tag}|{seconds}|java"], images[f"{tag}|{seconds}|python"]
             assert a[..., 3].any() and b[..., 3].any(), "empty GPU readback"
+            coords = np.argwhere((a != b).any(2))
+            if len(coords):
+                differences[f"{tag}|{seconds}"] = coords
             rows[f"{tag}@{seconds}"] = dict(differentPixels=int((a != b).any(2).sum()),
                                             maximumChannelDelta=int(np.abs(a.astype(int) - b.astype(int)).max()))
             assert rows[f"{tag}@{seconds}"]["differentPixels"] <= 480 * 270 * .0002, (tag, seconds)
             if folder == "wardrobe":
                 assert not rows[f"{tag}@{seconds}"]["differentPixels"], (tag, seconds)
     return dict(renderer="desktop OpenGL offscreen", width=480, height=270, rows=rows,
+                pixels=probe_pixels(work, programs, jobs, textures, differences),
                 note="Offscreen readback measures differences "
                      "instead of claiming pixel identity.")
 

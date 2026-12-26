@@ -12,6 +12,7 @@ from zipfile import ZipFile
 import numpy as np
 from PIL import Image
 
+from reference import Tile  # Adds the repository's pack directory for standalone discovery.
 import encode
 import backends
 import composer
@@ -19,7 +20,6 @@ import ir
 import make_pack
 import native_dynamic
 import world
-from reference import Tile
 
 
 def cube(scene=None, emissive=False):

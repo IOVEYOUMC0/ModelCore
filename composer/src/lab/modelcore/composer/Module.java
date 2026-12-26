@@ -25,8 +25,12 @@ public final class Module {
     static final String LIGHTMAP = "assets/minecraft/shaders/core/lightmap.fsh";
     final String lightmap;
 
-    private Module(Path root) throws IOException {
-        Map<String, byte[]> files = read(root);
+    /** Shares immutable entry contents with the builder, without a ZIP round trip. */
+    public static Module fromEntries(Map<String,byte[]> files) throws IOException {
+        return new Module(new TreeMap<>(files));
+    }
+
+    private Module(Map<String,byte[]> files) throws IOException {
         byte[] json = files.get(INFO);
         if (json == null) throw new IOException("不是 ModelCore 模块包，缺少 " + INFO);
         info = Json.object(Json.parse(new String(json, StandardCharsets.UTF_8)), INFO);
@@ -49,9 +53,9 @@ public final class Module {
     }
 
     public static Module open(Path file) throws IOException {
-        if (Files.isDirectory(file)) return new Module(file);
+        if (Files.isDirectory(file)) return new Module(read(file));
         try (FileSystem zip = FileSystems.newFileSystem(file)) {
-            return new Module(zip.getPath("/"));
+            return new Module(read(zip.getPath("/")));
         } catch (java.nio.file.ProviderNotFoundException error) {
             throw new IOException(file + " 不是 ZIP");
         }

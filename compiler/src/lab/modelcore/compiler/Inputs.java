@@ -8,15 +8,21 @@ import java.util.*;
 import static lab.modelcore.compiler.Data.*;
 
 /** Per-model dependency journal, including absent optional sidecars. */
-public final class Inputs {
+public final class Inputs implements AutoCloseable {
     public final Path root;
     public final Budget budget;
     public final Map<String,String> dependencies=new TreeMap<>();
     int models;
     private long read,pixels;
+    private final List<Budget.Reservation> held=new ArrayList<>();
     void reservePixels(long count) {
         pixels=Math.addExact(pixels,count);
         budget.check(read*6+Math.multiplyExact(pixels,16L));
+        held.add(budget.reserve(Math.multiplyExact(count,8L)));
+    }
+    @Override public void close() {
+        for(int i=held.size();i-->0;) held.get(i).close();
+        held.clear();
     }
     public Inputs(Path root,Budget budget) throws IOException { this.root=root.toRealPath(); this.budget=budget; }
     public static String hash(byte[] bytes) {
@@ -47,6 +53,7 @@ public final class Inputs {
         require(Files.isRegularFile(file,LinkOption.NOFOLLOW_LINKS) && n<=32L<<20,"Invalid or oversized input "+id);
         read+=n;
         budget.check(read*6+pixels*16);
+        held.add(budget.reserve(n*6));
         try(InputStream in=Files.newInputStream(file,LinkOption.NOFOLLOW_LINKS)) {
             byte[] raw=new byte[(int)n];
             int offset=0;

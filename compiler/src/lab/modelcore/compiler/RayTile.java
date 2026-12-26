@@ -48,14 +48,30 @@ public final class RayTile {
             double[][] boxes=new double[group.parts.size()][6];
             for(int j=0;j<boxes.length;j++) {
                 var g=group.parts.get(j);
-                for(int k=0;k<6;k++) {
-                    double v=(g.bounds[k]-group.origin[k%3])*motion.unit;
-                    if(snapped[j]!=null) v=snapped[j][k];
-                    boxes[j][k]=(k<3?Math.floor(v*512-16):Math.ceil(v*512+16))/512;
+                // Match the reference's quantization margin. Include the minimum encoded
+                // thickness of rotated faces before projecting the padded box onto each axis.
+                double pad=.006;
+                if(!g.triangle() && snapped[j]==null)
+                    pad+=.0002*motion.unit*Math.sqrt(g.half[0]*g.half[0]+g.half[1]*g.half[1]+g.half[2]*g.half[2]);
+                for(int k=0;k<3;k++) {
+                    double lo=(g.bounds[k]-group.origin[k])*motion.unit;
+                    double hi=(g.bounds[k+3]-group.origin[k])*motion.unit;
+                    if(snapped[j]!=null) { lo=snapped[j][k]; hi=snapped[j][k+3]; }
+                    else if(!g.triangle()) for(int r=0;r<3;r++) {
+                        double extra=Math.abs(g.axes[4*k+r])*Math.max(0,.012-motion.unit*g.half[r]);
+                        lo-=extra; hi+=extra;
+                    }
+                    boxes[j][k]=lo-pad;
+                    boxes[j][k+3]=hi+pad;
                 }
                 union(group.local,boxes[j]);
             }
-            var tree=new Index(tape,head[6],boxes,false);
+            for(int k=0;k<3;k++) {
+                group.local[k]=Math.floor(group.local[k]*512)/512;
+                group.local[k+3]=Math.ceil(group.local[k+3]*512)/512;
+            }
+            int topDepth=32-Integer.numberOfLeadingZeros(motion.groups.size()-1);
+            var tree=new Index(tape,head[6],boxes,false,Math.min(18,28-topDepth));
             int root=tree.build(group.local,first);
             depth=Math.max(depth,tree.depth);
             roots[index++]=root;
@@ -305,43 +321,45 @@ public final class RayTile {
         }
         if(backend.equals("native")) NativeModel.expand(geometry,motion.centre,bounds);
         layout();
-        var image=new BufferedImage(width,height,BufferedImage.TYPE_INT_ARGB);
-        Arrays.fill(((DataBufferInt)image.getRaster().getDataBuffer()).getData(),0xff000000);
-        art.draw(image,artY);
-        materials();
-        style();
-        head[2]=rgb(5,(art.partial?2:0)|(stride==7?1:0),animations.size());
-        head[3]=rgb(artY&255,artY>>8,uvShift);
-        head[9]=motion.groups.size()|(stride|motion.shift<<4)<<16;
-        for(int i=0;i<2;i++) vector(head,21+2*i,(bounds[3*i]-motion.centre[0])*motion.unit,
-            (bounds[3*i+1]-motion.centre[1])*motion.unit,(bounds[3*i+2]-motion.centre[2])*motion.unit,512);
-        for(int i=0;i<52;i++) put(image,i,0,head[i]);
-        for(int i=0;i<tape.size;i++) {
-            if((i&8191)==0) motion.budget.check();
-            put(image,i%width,2+i/width,tape.data[i]);
+        try(var output=motion.budget.reserve(4L*width*height)) {
+            var image=new BufferedImage(width,height,BufferedImage.TYPE_INT_ARGB);
+            Arrays.fill(((DataBufferInt)image.getRaster().getDataBuffer()).getData(),0xff000000);
+            art.draw(image,artY);
+            materials();
+            style();
+            head[2]=rgb(5,(art.partial?2:0)|(stride==7?1:0),animations.size());
+            head[3]=rgb(artY&255,artY>>8,uvShift);
+            head[9]=motion.groups.size()|(stride|motion.shift<<4)<<16;
+            for(int i=0;i<2;i++) vector(head,21+2*i,(bounds[3*i]-motion.centre[0])*motion.unit,
+                (bounds[3*i+1]-motion.centre[1])*motion.unit,(bounds[3*i+2]-motion.centre[2])*motion.unit,512);
+            for(int i=0;i<52;i++) put(image,i,0,head[i]);
+            for(int i=0;i<tape.size;i++) {
+                if((i&8191)==0) motion.budget.check();
+                put(image,i%width,2+i/width,tape.data[i]);
+            }
+            int[] magic={rgb(25,183,157),rgb(240,72,119),rgb(118,41,201),rgb(62,219,34)};
+            for(int i=0;i<4;i++) {
+                int x=(i%2)*(width-1),y=i/2*(height-1);
+                put(image,x,y,magic[i]);
+                put(image,x==0?1:x-1,y,Integer.numberOfTrailingZeros(width)|(height<<8));
+            }
+            double fit=24/extent(bounds);
+            List<Object> elements=proxy(image,fit);
+            if(backend.equals("native")) elements=NativeModel.elements(geometry,art,motion.centre,fit,width,height,artY);
+            if(backend.equals("mesh")) elements=Mesh.write(geometry,art,image,meshStart,lighting,motion.centre,fit);
+            if(motion.worst>motion.tolerance) scene.warnings.add("Measured pose error exceeds tolerance");
+            var caps=map("world",true,"gui",backend.equals("ray"),"animated",backend.equals("ray"),
+                "needs_core_shader_for_world",!backend.equals("native"),"experimental",backend.equals("mesh"),
+                "requires_subgroup",backend.equals("mesh"),"emissive_faces",!backend.equals("native"));
+            var report=map("format",scene.format,"backend",backend,"capabilities",caps,"animations",animations,
+                "tile_version",5,"size",List.of(width,height),"input_cubes",scene.boxes.size(),"input_triangles",scene.triangles.size(),"primitives",geometry.size(),
+                "instances",motion.groups.size(),"bones",scene.bones.size(),
+                "motion_groups",motion.groups.stream().map(g->map("driver",g.bone,
+                    "bone",g.bone<0?"":scene.bones.get(g.bone).name(),"origin",values(g.origin))).toList(),"index_depth",List.of(motion.depth,depth),
+                "pose",map("samples",motion.stored,"evaluations",motion.samples,"max_error",motion.worst,"tolerance",motion.tolerance),
+                "unit",motion.unit,"centre",values(motion.centre),"warnings",scene.warnings,
+                "native_elements",backend.equals("native")?elements.size():0,"raster_faces",backend.equals("mesh")?elements.size():0);
+            return Product.create(id,options,image,bounds,elements,report);
         }
-        int[] magic={rgb(25,183,157),rgb(240,72,119),rgb(118,41,201),rgb(62,219,34)};
-        for(int i=0;i<4;i++) {
-            int x=(i%2)*(width-1),y=i/2*(height-1);
-            put(image,x,y,magic[i]);
-            put(image,x==0?1:x-1,y,Integer.numberOfTrailingZeros(width)|(height<<8));
-        }
-        double fit=24/extent(bounds);
-        List<Object> elements=proxy(image,fit);
-        if(backend.equals("native")) elements=NativeModel.elements(geometry,art,motion.centre,fit,width,height,artY);
-        if(backend.equals("mesh")) elements=Mesh.write(geometry,art,image,meshStart,lighting,motion.centre,fit);
-        if(motion.worst>motion.tolerance) scene.warnings.add("Measured pose error exceeds tolerance");
-        var caps=map("world",true,"gui",backend.equals("ray"),"animated",backend.equals("ray"),
-            "needs_core_shader_for_world",!backend.equals("native"),"experimental",backend.equals("mesh"),
-            "requires_subgroup",backend.equals("mesh"),"emissive_faces",!backend.equals("native"));
-        var report=map("format",scene.format,"backend",backend,"capabilities",caps,"animations",animations,
-            "tile_version",5,"size",List.of(width,height),"input_cubes",scene.boxes.size(),"input_triangles",scene.triangles.size(),"primitives",geometry.size(),
-            "instances",motion.groups.size(),"bones",scene.bones.size(),
-            "motion_groups",motion.groups.stream().map(g->map("driver",g.bone,
-                "bone",g.bone<0?"":scene.bones.get(g.bone).name(),"origin",values(g.origin))).toList(),"index_depth",List.of(motion.depth,depth),
-            "pose",map("samples",motion.stored,"evaluations",motion.samples,"max_error",motion.worst,"tolerance",motion.tolerance),
-            "unit",motion.unit,"centre",values(motion.centre),"warnings",scene.warnings,
-            "native_elements",backend.equals("native")?elements.size():0,"raster_faces",backend.equals("mesh")?elements.size():0);
-        return Product.create(id,options,image,bounds,elements,report);
     }
 }

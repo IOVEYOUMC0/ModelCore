@@ -10,7 +10,7 @@ final class TrackEncoder {
     private final Tape tape;
     private final Map<java.nio.IntBuffer,Integer> shared=new HashMap<>();
     private final double[] matrix=new double[12],rot=new double[12];
-    private double[] decoded,quat,blend,freeze;
+    private double[] decoded,quat,blend,freeze,nodes;
     private int[] words;
     private boolean rigid;
     private int step,scale;
@@ -19,6 +19,44 @@ final class TrackEncoder {
     TrackEncoder(MotionTable motion,Tape tape) {
         this.motion=motion;
         this.tape=tape;
+    }
+    /** V5 tracks are addressed independently. Two adjacent windows may point to the
+     * same endpoint if every encoded word (including hold/visibility bits) matches. */
+    void compact(int dir,int windows,int stride,int base) {
+        int size=tape.size-base;
+        if(size==0 || windows==1) return;
+        try(var memory=motion.budget.reserve(8L*size)) {
+            int[] old=Arrays.copyOfRange(tape.data,base,tape.size);
+            int[] moved=new int[size];
+            // Remove views before overwriting their backing words. Entries from previous
+            // clips remain valid and can still be referenced by this directory.
+            shared.values().removeIf(address->{ motion.budget.check(); return address>=base; });
+            tape.size=base;
+            for(int g=2;g<stride;g+=2) {
+                int previous=0;
+                for(int w=0;w<windows;w++) {
+                    if((w&127)==0) motion.budget.check();
+                    int entry=dir+stride*w+g;
+                    int address=tape.data[entry],info=tape.data[entry+1],kind=info>>12;
+                    if(address<base || kind==0 || kind==15) { previous=0; continue; }
+                    int start=address-base,step=kind==1?4:8,length=step*((info&4095)+1);
+                    if(moved[start]==0) {
+                        int overlap=previous==step && Arrays.equals(old,start,start+step,tape.data,
+                            tape.size-step,tape.size)?step:0;
+                        int out=tape.size-overlap;
+                        if(overlap>0) stored--;
+                        System.arraycopy(old,start,tape.data,out,length);
+                        tape.size=out+length;
+                        moved[start]=out;
+                        shared.put(java.nio.IntBuffer.wrap(tape.data,out,length),out);
+                        previous=step;
+                    } else previous=0;
+                    tape.data[entry]=moved[start];
+                }
+            }
+            // Tape.alloc relies on newly allocated directory words being zero.
+            Arrays.fill(tape.data,tape.size,base+size,0);
+        }
     }
     private void prepare(int n) {
         if(words!=null && words.length>=8*n) return;
@@ -83,10 +121,12 @@ final class TrackEncoder {
     // Exact max L-infinity displacement of the local AABB, without allocating its corners.
     private double error(double[] src,int k,double[] box,int i,int j,double f) {
         interpolate(i,j,f);
-        boolean shown=decoded[i*13+12]!=0 && (rigid || Math.abs(det(matrix,0))>1e-6);
-        boolean visible=src[k+12]!=0 && Math.abs(det(src,k))>1e-6;
+        double actual=rigid?1:det(matrix,0),expected=det(src,k);
+        boolean shown=decoded[i*13+12]!=0 && Math.abs(actual)>1e-6;
+        boolean visible=src[k+12]!=0 && Math.abs(expected)>1e-6;
         if(shown!=visible) return Double.POSITIVE_INFINITY;
         if(!shown) return 0;
+        if((actual<0)!=(expected<0)) return Double.POSITIVE_INFINITY;
         double worst=0;
         for(int r=0;r<3;r++) {
             int p=4*r;
@@ -110,7 +150,10 @@ final class TrackEncoder {
             if(rigid) for(int j=Math.max(0,i-1);j<=Math.min(i+1,n);j++) {
                 double dot=0,radius=0;
                 for(int k=0;k<4;k++) dot+=quat[i*4+k]*quat[j*4+k];
-                for(int k=0;k<3;k++) radius+=Math.pow(Math.max(-box[k],box[k+3]),2);
+                for(int k=0;k<3;k++) {
+                    double r=Math.max(-box[k],box[k+3]);
+                    radius+=r*r;
+                }
                 pad=Math.max(pad,.01+Math.sqrt(radius)*4*(1-Math.min(1,Math.abs(dot))));
             }
             for(int r=0;r<3;r++) {
@@ -124,7 +167,44 @@ final class TrackEncoder {
             }
         }
     }
-    void fit(int entry,double[] src,int g,int grid,double[] times,double[] range) {
+    private double verify(double[] src,int start,int stride,double[] box,int n,double[] times) {
+        Arrays.fill(blend,0,n+1,0);
+        Arrays.fill(freeze,0,n+1,0);
+        double worst=0;
+        for(int k=0;k<times.length;k++) {
+            if((k&1023)==0) motion.budget.check();
+            double u=times[k]*n;
+            int i=(int)Math.floor(u+1e-12),j=Math.min(n,i+1);
+            int at=start+k*stride;
+            double held=error(src,at,box,i,i,0);
+            freeze[i]=Math.max(freeze[i],held);
+            double e=decoded[j*13+12]==0?Double.POSITIVE_INFINITY:
+                error(src,at,box,i,j,Math.max(0,u-i));
+            blend[i]=Math.max(blend[i],e);
+            worst=Math.max(worst,Math.min(freeze[i],blend[i]));
+            if(worst>motion.tolerance) break;
+        }
+        return worst;
+    }
+    private void commit(int entry,double[] box,int n,double worst,double[] range) {
+        for(int i=0;i<n;i++) if(freeze[i]<blend[i])
+            words[(i+1)*step-1]|=rigid?1<<23:1<<16;
+        motion.worst=Math.max(motion.worst,worst);
+        bounds(range,box,n);
+        int size=(n+1)*step;
+        var key=java.nio.IntBuffer.wrap(words,0,size);
+        Integer address=shared.get(key);
+        if(address==null) {
+            address=tape.alloc(size);
+            System.arraycopy(words,0,tape.data,address,size);
+            shared.put(java.nio.IntBuffer.wrap(tape.data,address,size),address);
+            stored+=n+1;
+        }
+        tape.data[entry]=address;
+        tape.data[entry+1]=n|((rigid?1:2)<<12);
+    }
+    boolean fit(int entry,double[] src,int g,int grid,double[] times,double[] range,
+             Animation clip,int window,int cadence) {
         int stride=motion.scratch.length,start=g*13;
         var group=motion.groups.get(g);
         double[] box=group.local;
@@ -135,48 +215,54 @@ final class TrackEncoder {
             if(src[k+12]!=0) hidden=false;
             rigid&=rigid(src,k);
         }
-        if(hidden) { tape.data[entry+1]=15<<12; return; }
+        if(hidden) { tape.data[entry+1]=15<<12; return true; }
         step=rigid?4:8;
         scale=4096>>motion.shift;
+        int previous=0;
         for(int n=0;n<=Math.min(grid/2,4095);n++) {
             if(n!=0 && grid%(2*n)!=0) continue;
+            if(n!=0 && n<cadence && cadence%(2*n)!=0) continue;
             motion.budget.check();
             for(int i=0;i<=n;i++) encode(src,start+(n==0?0:i*(grid/n))*stride,i);
-            Arrays.fill(blend,0,n+1,0);
-            Arrays.fill(freeze,0,n+1,0);
-            double worst=0;
-            for(int k=0;k<times.length;k++) {
-                if((k&1023)==0) motion.budget.check();
-                double u=times[k]*n;
-                int i=(int)Math.floor(u+1e-12),j=Math.min(n,i+1);
-                int at=start+k*stride;
-                double held=error(src,at,box,i,i,0);
-                freeze[i]=Math.max(freeze[i],held);
-                double e=decoded[j*13+12]==0?Double.POSITIVE_INFINITY:
-                    error(src,at,box,i,j,Math.max(0,u-i));
-                blend[i]=Math.max(blend[i],e);
-                worst=Math.max(worst,Math.min(freeze[i],blend[i]));
-                if(worst>motion.tolerance) break;
+            double worst=verify(src,start,stride,box,n,times);
+            if(worst>motion.tolerance) {
+                previous=n;
+                continue;
             }
-            if(worst>motion.tolerance) continue;
-            for(int i=0;i<n;i++) if(freeze[i]<blend[i])
-                words[(i+1)*step-1]|=rigid?1<<23:1<<16;
-            motion.worst=Math.max(motion.worst,worst);
-            bounds(range,box,n);
-            int size=(n+1)*step;
-            var key=java.nio.IntBuffer.wrap(words,0,size);
-            Integer address=shared.get(key);
-            if(address==null) {
-                address=tape.alloc(size);
-                System.arraycopy(words,0,tape.data,address,size);
-                shared.put(java.nio.IntBuffer.wrap(tape.data,address,size),address);
-                stored+=n+1;
+            // The divisor grid can skip useful key counts (for example 12 keys when
+            // the first passing divisor is 16). Try the intervening counts against
+            // exact Clip poses before accepting the coarser divisor.
+            int chosen=n;
+            // Optional exact probes must leave enough budget to finish all remaining groups.
+            if(cadence==0 && n>previous+1 && motion.canRefine(n)) {
+                if(nodes==null) nodes=new double[motion.scratch.length];
+                for(int candidate=Math.max(previous+1,n-6);candidate<n;candidate++) {
+                    motion.budget.check();
+                    double nodeError=0;
+                    for(int i=0;i<=candidate;i++) {
+                        motion.evaluateNode(clip,window,i,candidate,nodes);
+                        if(rigid && !rigid(nodes,g*13)) { nodeError=Double.POSITIVE_INFINITY; break; }
+                        encode(nodes,g*13,i);
+                        nodeError=Math.max(nodeError,error(nodes,g*13,box,i,i,0));
+                        if(nodeError>worst) break;
+                    }
+                    if(nodeError>worst) continue;
+                    double measured=Math.max(nodeError,verify(src,start,stride,box,candidate,times));
+                    if(measured<=worst) {
+                        chosen=candidate;
+                        worst=measured;
+                        break;
+                    }
+                }
+                if(chosen==n) {
+                    // Failed non-divisor attempts reused the working arrays.
+                    for(int i=0;i<=n;i++) encode(src,start+(n==0?0:i*(grid/n))*stride,i);
+                    worst=verify(src,start,stride,box,n,times);
+                }
             }
-            tape.data[entry]=address;
-            tape.data[entry+1]=n|((rigid?1:2)<<12);
-            return;
+            commit(entry,box,chosen,worst,range);
+            return true;
         }
-        throw new IllegalArgumentException("Cannot represent bone "+group.bone+
-            " at tolerance "+motion.tolerance+" (check jump alignment, visibility or fixed-point precision)");
+        return false;
     }
 }

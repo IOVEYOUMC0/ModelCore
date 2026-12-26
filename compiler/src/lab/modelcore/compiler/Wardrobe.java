@@ -18,6 +18,13 @@ public final class Wardrobe {
     private Wardrobe() {}
 
     public static Result compile(Path project,String modelFile,Map<String,Object> manifest,Budget budget) throws IOException {
+        try(var inputs=new Inputs(project,budget)) {
+            return prepare(inputs,modelFile,manifest).compile();
+        }
+    }
+    public interface Prepared { Result compile(); }
+    public static Prepared prepare(Inputs inputs,String modelFile,Map<String,Object> manifest) throws IOException {
+        var budget=inputs.budget;
         var supported=Set.of("version","id","name","model","bind","attach","offset","scale","front",
                 "animation","animation_file","duration","fps","geometry","texture");
         require(supported.containsAll(manifest.keySet()),
@@ -27,9 +34,15 @@ public final class Wardrobe {
         options.put("animation","static");
         for(String key:List.of("animation","animation_file","duration","geometry","texture"))
             if(manifest.containsKey(key)) options.put(key,manifest.get(key));
-        var inputs=new Inputs(project,budget);
         budget.check(2L<<20);
-        var scene=new ModelReader(inputs,inputs.local(project,modelFile),options).load();
+        var scene=new ModelReader(inputs,inputs.local(inputs.root,modelFile),options).load();
+        return () -> {
+            try(var reserved=budget.reserve(2L<<20)) {
+                return render(scene,manifest,options,budget);
+            }
+        };
+    }
+    private static Result render(Scene scene,Map<String,Object> manifest,Map<String,Object> options,Budget budget) {
         require(scene.triangles.isEmpty(),"Wardrobe cannot represent triangles");
         require(scene.textures.stream().allMatch(t->t.frames()==1),"Wardrobe cannot preserve flipbooks");
         var clips=Animation.select(scene,options);

@@ -57,9 +57,14 @@ public final class Composer {
 
     /** The renderer on plain vanilla shaders, as files of a complete pack. */
     public Plan standalone() throws IOException {
+        return standalone(()->{});
+    }
+
+    /** Optional caller-owned deadline and cancellation hook between shader programs. */
+    public Plan standalone(Runnable checkpoint) throws IOException {
         Report report = new Report("Standalone  " + adapter.client + " 原版着色器");
         Map<String, byte[]> files = new TreeMap<>(module.assets);
-        compose(null, report).forEach((name, text) -> files.put(CORE + name, Shaderc.utf8(text)));
+        compose(null, report, checkpoint).forEach((name, text) -> files.put(CORE + name, Shaderc.utf8(text)));
         files.put(Meta.PATH, Meta.fresh("ModelCore · " + adapter.client, adapter));
         return new Plan(report, report.failed() ? null : files, List.of(), true);
     }
@@ -314,11 +319,15 @@ public final class Composer {
 
     /** Composed text by name such as core/text.vsh. Pairs with a conflict are left out and explained in the report. */
     private Map<String, String> compose(View view, Report report) throws IOException {
+        return compose(view,report,()->{});
+    }
+    private Map<String, String> compose(View view, Report report, Runnable checkpoint) throws IOException {
         Map<String, String> out = new TreeMap<>();
         List<IOException> trouble = new ArrayList<>();
         Preprocessor.Includes source = includes(view, false, trouble);
         int compiled = 0;
         for (Adapter.Program program : adapter.programs.values()) {
+            checkpoint.run();
             Map<String, String> origins = new LinkedHashMap<>();
             String[] base = new String[2];
             List<Problem> early = new ArrayList<>();

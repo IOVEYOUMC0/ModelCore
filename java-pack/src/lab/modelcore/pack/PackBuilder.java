@@ -11,7 +11,6 @@ import java.security.MessageDigest;
 import java.time.Duration;
 import java.util.*;
 import java.util.concurrent.*;
-import java.util.function.Consumer;
 import java.util.regex.Pattern;
 import java.util.zip.*;
 import javax.imageio.ImageIO;
@@ -23,7 +22,7 @@ import static lab.modelcore.compiler.Data.*;
  * the Paper coordinator, a build tool, or the standalone command line.
  */
 public final class PackBuilder {
-    public static final String VERSION = "2.0.0-java-5";
+    public static final String VERSION = "2.0.0-java-7";
     public static final String PACK = "ModelCore.zip";
     public static final String MODULE = "ModelCore-module.zip";
     public static final String CATALOG = "models.tsv";
@@ -58,8 +57,9 @@ public final class PackBuilder {
 
     public record Result(List<String> models, int outfits, int bytes, int cacheHits, Duration elapsed) {}
     public record Model(String tag, String label, String file, Map<String,Object> options) {}
-    private record Built(Model model, Product product, byte[] png, boolean cached) {}
+    private record Built(Model model, Product product, byte[] png, boolean cached, Budget.Reservation retained) {}
     private record BuiltOutfit(String id,String name,String file,String code,Wardrobe.Result result,byte[] png) {}
+    private record Prepared(Product product,byte[] png,boolean cached) {}
 
     private PackBuilder() {}
 
@@ -81,19 +81,22 @@ public final class PackBuilder {
         Progress progress = observer == null ? new Progress() {
             public void update(int completed, int total, String current) {}
         } : observer;
+        List<Built> built=List.of();
+        var retained=new ArrayList<Budget.Reservation>();
         try (var scope=cancelled.enter()) {
             var models = catalog(root);
-            new ModelCache(options.cache(),cancelled).clean();
-            var built = compile(root, models, options, cancelled, progress);
+            var cache=new ModelCache(options.cache(),cancelled);
+            cache.clean();
+            built = compile(root, models, options, cancelled, progress);
             cancelled.check();
-            var outfits = outfits(root, cancelled);
-            long payload=built.stream().mapToLong(b->b.png.length).sum()+outfits.stream().mapToLong(o->o.png.length).sum();
-            cancelled.check(payload*8+(12L<<20));
-            var module = module(root, built, outfits, options);
-            var pack = pack(root, built, outfits, module);
+            var outfits = outfits(root,cancelled,cache,retained,progress);
+            try(var zipMemory=cancelled.reserve((12L<<20)+built.size()*16384L)) {
+                archives(target,built,outfits,options,cache,progress);
+            }
             var catalog = new StringBuilder();
             var report = new ArrayList<Object>();
             for (var item : built) {
+                cancelled.check();
                 catalog.append(item.model().tag()).append('\t').append(item.model().label()).append('\t')
                         .append("modelcore:item/").append(item.model().tag()).append('\t')
                         .append(String.join(",", clipNames(item.product()))).append('\t')
@@ -119,9 +122,9 @@ public final class PackBuilder {
             cancelled.check();
             write(target.resolve(CATALOG), catalog.toString().getBytes(StandardCharsets.UTF_8));
             write(target.resolve(REPORT), json(report).getBytes(StandardCharsets.UTF_8));
-            write(target.resolve(MODULE), module);
-            write(target.resolve(PACK), pack);
-            verify(target);
+            try(var verification=cancelled.reserve((1L<<20)+Files.size(target.resolve(REPORT))*10)) {
+                verify(target);
+            }
             var receipt = receipt(target);
             write(target.resolve(RECEIPT), Json.write(receipt).getBytes(StandardCharsets.UTF_8));
             cancelled.check();
@@ -137,10 +140,13 @@ public final class PackBuilder {
                     Files.deleteIfExists(file);
             } catch (IOException ignored) {}
             throw error;
+        } finally {
+            for(var item:built) item.retained().close();
+            retained.forEach(Budget.Reservation::close);
         }
     }
 
-    /** Static vanilla-only archive. It never compiles or embeds Ray/Mesh descriptors. */
+    /** Vanilla-only items, including rigid parts. Motion tracks stay in the server report. */
     public static Result buildNativeOnly(Path project, Path output, Options options,
                                          Progress observer) throws IOException {
         Path root = project.toAbsolutePath().normalize();
@@ -150,33 +156,51 @@ public final class PackBuilder {
         Files.createDirectories(file.getParent());
         long started = System.nanoTime();
         var budget = new Budget(options.timeout(), options.memoryBudget());
-        var selected = catalog(root).stream().filter(m -> "native".equals(str(m.options(), "backend", "ray")))
-                .toList();
-        require(!selected.isEmpty(), "no model selects backend=native");
         try (var scope=budget.enter()) {
-            var files = new TreeMap<String, byte[]>();
-            files.put("pack.mcmeta", Json.write(map("pack", map("description", "ModelCore Native · Minecraft 26.3",
-                    "min_format", List.of(97, 1), "max_format", List.of(97, 1)))).getBytes(StandardCharsets.UTF_8));
-            for (var model : selected) {
+            var selected = catalog(root).stream().filter(m -> "native".equals(str(m.options(), "backend", "ray")))
+                    .toList();
+            require(!selected.isEmpty(), "no model selects backend=native");
+            int completed=0;
+            long retained=0;
+            try(var zipMemory=budget.reserve((256L<<10)+selected.size()*16384L);
+                var archive=new StagedZip(file)) {
+                for (var model : selected) {
+                    budget.check();
+                    try(var inputs = new Inputs(root, budget)) {
+                        var scene = new ModelReader(inputs, inputs.local(root, model.file()), model.options()).load();
+                        try(var hold=budget.reserve(nativeBytes(scene))) {
+                            var product = NativeModel.compile(model.tag(), scene, model.options(), budget);
+                            byte[] sprite=encode(product.image(),budget);
+                            byte[] item=json(product.item()).getBytes(StandardCharsets.UTF_8);
+                            byte[] shape=json(product.model()).getBytes(StandardCharsets.UTF_8);
+                            retained=Math.addExact(retained,(long)sprite.length+item.length+shape.length);
+                            budget.check(Math.addExact(Math.multiplyExact(retained,2),selected.size()*16384L));
+                            archive.put(PREFIX + "textures/item/" + model.tag() + ".png", sprite);
+                            archive.put(PREFIX + "items/" + model.tag() + ".json", item);
+                            archive.put(PREFIX + "models/item/" + model.tag() + ".json", shape);
+                            for(var entry:parts(model.tag(),product).entrySet()) {
+                                retained=Math.addExact(retained,entry.getValue().length);
+                                budget.check(Math.addExact(Math.multiplyExact(retained,2),selected.size()*16384L));
+                                archive.put(entry.getKey(),entry.getValue());
+                            }
+                        }
+                    }
+                    completed++;
+                    if (observer != null) observer.update(completed, selected.size(), model.tag());
+                }
+                archive.put("pack.mcmeta", Json.write(map("pack", map("description",
+                        "ModelCore Native · Minecraft 26.3", "min_format", List.of(97, 1),
+                        "max_format", List.of(97, 1)))).getBytes(StandardCharsets.UTF_8));
                 budget.check();
-                var inputs = new Inputs(root, budget);
-                var scene = new ModelReader(inputs, inputs.local(root, model.file()), model.options()).load();
-                var product = NativeModel.compile(model.tag(), scene, model.options(), budget);
-                files.put(PREFIX + "textures/item/" + model.tag() + ".png", png(product.image()));
-                files.put(PREFIX + "items/" + model.tag() + ".json",
-                        json(product.item()).getBytes(StandardCharsets.UTF_8));
-                files.put(PREFIX + "models/item/" + model.tag() + ".json",
-                        json(product.model()).getBytes(StandardCharsets.UTF_8));
-                if (observer != null) observer.update(1, selected.size(), model.tag());
+                archive.finish();
             }
-            byte[] archive = zip(files);
-            Files.write(file, archive, StandardOpenOption.CREATE_NEW);
-            return new Result(selected.stream().map(Model::tag).toList(), 0, archive.length, 0,
+            return new Result(selected.stream().map(Model::tag).toList(), 0, Math.toIntExact(Files.size(file)), 0,
                     Duration.ofNanos(System.nanoTime() - started));
-        } catch (IOException | RuntimeException error) {
-            Files.deleteIfExists(file);
-            throw error;
         }
+    }
+
+    private static long nativeBytes(Scene scene) {
+        return (1L<<20)+scene.boxes.size()*8192L;
     }
 
     private static String config(Path path) throws IOException {
@@ -222,8 +246,10 @@ public final class PackBuilder {
             var allowed=Set.of("id","name","file","texture","geometry","animation_file","attach","molang","seed",
                 "animation","layers","blend","animations","duration","loop_mode","raw_keyframes","visibility",
                 "pitch","yaw","spin","fov","accent","background","opacity","border","pedestal","scale","offset",
-                "views","light","world","tolerance","window","max_size","cull","backend","lighting","texture_clock");
+                "views","light","world","tolerance","window","max_size","cull","backend","lighting","texture_clock","native_motion");
             for(String key:row.keySet()) require(allowed.contains(key),"Unsupported model option "+key);
+            require(!flag(row,"native_motion",false) || "native".equals(row.get("backend")),
+                "native_motion requires backend=native");
             String tag = str(row,"id","").toLowerCase(Locale.ROOT), label = str(row,"name","").strip();
             String file = str(row,"file","");
             require(TAG.matcher(tag).matches() && names.add(tag), "invalid or duplicate id: " + tag);
@@ -242,101 +268,122 @@ public final class PackBuilder {
                                        Progress progress) throws IOException {
         var out = new Built[models.size()];
         int jobs=(int)Math.min(Math.min(options.jobs(),models.size()),Math.max(1,budget.bytes/(64L<<20)));
-        var worker=budget.worker(jobs);
-        var cache=new ModelCache(options.cache(),worker);
-        var retained=new java.util.concurrent.atomic.AtomicLong();
         var pool = Executors.newFixedThreadPool(jobs,Thread.ofPlatform().daemon().priority(Thread.NORM_PRIORITY-1)
                 .name("ModelCore compiler-", 0).factory());
+        boolean complete=false;
         try {
-            var futures = new ArrayList<Future<?>>();
+            var completedTasks=new ExecutorCompletionService<Integer>(pool);
             for (int i = 0; i < models.size(); i++) {
                 int index = i;
-                futures.add(pool.submit(() -> {
+                completedTasks.submit(() -> {
+                    var worker=budget.worker(jobs);
                     try(var scope=worker.enter()) {
                         worker.check();
                         var model = models.get(index);
-                        var input = new Inputs(root, worker);
-                        var scene = new ModelReader(input, input.local(root, model.file()), model.options()).load();
-                        String hash=ModelCache.key(input,model.options(),options.raySteps());
-                        var entry=cache.read(hash);
-                        Product product=entry==null?null:entry.product();
-                        byte[] pixels=entry==null?null:entry.png();
-                        boolean cached = product != null;
-                        if (product == null) {
-                            if ("native".equals(str(model.options(), "backend", "ray"))) {
-                                product = NativeModel.compile(model.tag(), scene, model.options(), worker);
-                                var metadata = new LinkedHashMap<String,Object>(product.report());
-                                metadata.put("format", scene.format);
-                                metadata.put("backend", "native");
-                                metadata.put("size", List.of(product.image().getWidth(), product.image().getHeight()));
-                                metadata.put("tile_version", 5);
-                                metadata.put("input_cubes", scene.boxes.size());
-                                metadata.put("primitives", scene.boxes.size());
-                                metadata.put("instances", scene.boxes.size());
-                                metadata.put("bones", scene.bones.size());
-                                metadata.put("native_elements", rows(product.model(), "elements").size());
-                                metadata.put("raster_faces", 0);
-                                metadata.put("capabilities", map("world", true, "gui", false, "animated", false,
-                                        "needs_core_shader_for_world", false, "emissive_faces", false,
-                                        "experimental", false));
-                                metadata.put("animations", List.of(map("name", "static", "seconds", 0,
-                                        "rate", 0, "playback_seconds", 0, "mode", "loop", "windows", 1)));
-                                metadata.put("pose", map("samples", 1, "max_error", 0, "tolerance", 0));
-                                metadata.put("warnings", scene.warnings);
-                                product = new Product(product.image(), product.item(), product.model(), metadata);
-                            } else {
-                                product = new RayTile(scene, model.options(), worker).compile(model.tag());
-                            }
-                            pixels=png(product.image());
-                            cache.write(hash,product,pixels);
-                        }
+                        var prepared=compileModel(root,model,options,worker,new ModelCache(options.cache(),worker));
+                        Product product=prepared.product();
+                        byte[] pixels=prepared.png();
                         var row = new LinkedHashMap<String,Object>(product.report());
                         row.put("file",model.file());
                         row.put("sprite","modelcore:item/"+model.tag());
                         row.put("tile_version",5);
-                        budget.check(retained.addAndGet(pixels.length*8L+rows(product.model(),"elements").size()*4096L));
+                        long retained=2L*pixels.length+4096L*rows(product.model(),"elements").size()
+                            +16384L+1024L*rows(row,"motion_groups").size()+2048L*rows(row,"animations").size();
+                        for(var track:rows(sub(row,"native_motion"),"tracks")) retained+=8L*((String)track).length();
                         var normalized = new Product(null,product.item(),product.model(),row);
-                        out[index] = new Built(model,normalized,pixels,cached);
-                        return null;
+                        var hold=budget.reserve(retained);
+                        out[index] = new Built(model,normalized,pixels,prepared.cached(),hold);
+                        return index;
                     }
-                }));
+                });
             }
             int completed = 0;
-            for (int i = 0; i < futures.size(); i++) {
+            for (int i = 0; i < models.size(); i++) {
                 try {
-                    futures.get(i).get(budget.remaining(),TimeUnit.NANOSECONDS);
+                    var finished=completedTasks.poll(budget.remaining(),TimeUnit.NANOSECONDS);
+                    if(finished==null) throw new TimeoutException();
+                    int index=finished.get();
                     completed++;
-                    progress.update(completed, models.size(), models.get(i).tag());
+                    progress.update(completed, models.size(), models.get(index).tag());
                 } catch (TimeoutException error) {
                     throw new CancellationException("Build timed out");
                 } catch (InterruptedException error) {
                     Thread.currentThread().interrupt();
-                    futures.forEach(f -> f.cancel(true));
                     throw new CancellationException("Build interrupted");
                 } catch (ExecutionException error) {
-                    futures.forEach(f -> f.cancel(true));
                     Throwable cause = error.getCause();
                     if (cause instanceof IOException io) throw io;
                     if (cause instanceof RuntimeException runtime) throw runtime;
                     throw new IOException(cause);
                 }
             }
+            complete=true;
         } finally {
+            if(!complete) budget.cancel();
             pool.shutdownNow();
             boolean interrupted=Thread.interrupted();
-            try {
-                if(!pool.awaitTermination(5,TimeUnit.SECONDS)) budget.cancel();
-            } catch(InterruptedException e) { interrupted=true; budget.cancel(); }
-            finally { if(interrupted) Thread.currentThread().interrupt(); }
+            while(!pool.isTerminated()) {
+                try { pool.awaitTermination(1,TimeUnit.SECONDS); }
+                catch(InterruptedException e) { interrupted=true; budget.cancel(); }
+            }
+            if(interrupted) Thread.currentThread().interrupt();
+            if(!complete) for(var item:out) if(item!=null) item.retained().close();
         }
         return List.of(out);
+    }
+
+    private static Prepared compileModel(Path root,Model model,Options options,Budget worker,
+                                         ModelCache cache) throws IOException {
+        try(var input=new Inputs(root,worker)) {
+            var scene=new ModelReader(input,input.local(root,model.file()),model.options()).load();
+            String hash=ModelCache.key(input,model.options(),options.raySteps());
+            var entry=cache.read(hash);
+            if(entry!=null) return new Prepared(entry.product(),entry.png(),true);
+            long records=scene.triangles.size()+6L*scene.boxes.size();
+            long bytes=switch(str(model.options(),"backend","ray")) {
+                case "native" -> nativeBytes(scene);
+                case "mesh" -> (8L<<20)+records*4000;
+                default -> (8L<<20)+records*480;
+            };
+            try(var workspace=worker.reserve(bytes)) {
+                Product product;
+                if("native".equals(str(model.options(),"backend","ray"))) {
+                    product=NativeModel.compile(model.tag(),scene,model.options(),worker);
+                    var metadata=new LinkedHashMap<String,Object>(product.report());
+                    metadata.put("format",scene.format);
+                    metadata.put("backend","native");
+                    metadata.put("size",List.of(product.image().getWidth(),product.image().getHeight()));
+                    metadata.put("tile_version",5);
+                    metadata.put("input_cubes",scene.boxes.size());
+                    metadata.put("primitives",scene.boxes.size());
+                    boolean motion=metadata.containsKey("native_motion");
+                    metadata.putIfAbsent("instances",scene.boxes.size());
+                    metadata.put("bones",scene.bones.size());
+                    metadata.put("native_elements",rows(product.model(),"elements").size());
+                    metadata.put("raster_faces",0);
+                    if(!motion) {
+                        metadata.put("animations",List.of(map("name","static","seconds",0,
+                            "rate",0,"playback_seconds",0,"mode","loop","windows",1,"world_bounds",metadata.get("world_bounds"))));
+                        metadata.put("pose",map("samples",1,"max_error",0,"tolerance",0));
+                    }
+                    metadata.put("warnings",scene.warnings);
+                    product=new Product(product.image(),product.item(),product.model(),metadata);
+                } else {
+                    product=new RayTile(scene,model.options(),worker).compile(model.tag());
+                }
+                byte[] pixels=encode(product.image(),worker);
+                cache.write(hash,product,pixels);
+                return new Prepared(product,pixels,false);
+            }
+        }
     }
 
     private static boolean usesMesh(List<Built> models) {
         return models.stream().anyMatch(i -> "mesh".equals(i.product().report().get("backend")));
     }
 
-    private static List<BuiltOutfit> outfits(Path root, Budget budget) throws IOException {
+    private static List<BuiltOutfit> outfits(Path root, Budget budget, ModelCache cache,
+                                            List<Budget.Reservation> retained,Progress progress) throws IOException {
         Path fashion = root.resolve("fashion");
         if (!Files.isDirectory(fashion)) return List.of();
         var manifests = new ArrayList<Path>();
@@ -367,14 +414,50 @@ public final class PackBuilder {
             Path source = manifest.getParent().resolve(model).normalize();
             require(source.startsWith(manifest.getParent().normalize()) && Files.isRegularFile(source,LinkOption.NOFOLLOW_LINKS)
                     && (model.endsWith(".bbmodel") || model.endsWith(".geo.json")),"unsafe wardrobe model " + model);
-            var result = Wardrobe.compile(root,root.relativize(source).toString().replace('\\','/'),row,budget);
-            out.add(new BuiltOutfit(id,name,root.relativize(source).toString().replace('\\','/'),
-                    String.format(Locale.ROOT,"%04X",0xE300+i),result,png(result.image())));
+            String relative=root.relativize(source).toString().replace('\\','/');
+            try(var inputs=new Inputs(root,budget)) {
+                var prepared=Wardrobe.prepare(inputs,relative,row);
+                String key=ModelCache.key(inputs,map("backend","wardrobe","manifest",row,"file",relative),0);
+                var hit=cache.read(key);
+                byte[] png;
+                Map<String,Object> metadata;
+                if(hit==null) {
+                    var result=prepared.compile();
+                    png=encode(result.image(),budget);
+                    metadata=result.report();
+                    cache.write(key,new Product(null,map(),map(),merge(metadata,map("size",List.of(256,256)))),png);
+                } else {
+                    metadata=new LinkedHashMap<>(hit.product().report());
+                    metadata.remove("size");
+                    png=hit.png();
+                    progress.diagnostic("wardrobe cache hit "+id);
+                }
+                retained.add(budget.reserve(2L*png.length+16384));
+                out.add(new BuiltOutfit(id,name,relative,String.format(Locale.ROOT,"%04X",0xE300+i),
+                        new Wardrobe.Result(null,metadata),png));
+            }
         }
         return List.copyOf(out);
     }
 
-    private static byte[] module(Path root, List<Built> built, List<BuiltOutfit> outfits, Options options) throws IOException {
+    // One shared sprite and one ordinary item definition per rigid group. No motion data in the pack.
+    private static Map<String,byte[]> parts(String id,Product product) {
+        if(!product.report().containsKey("native_motion")) return Map.of();
+        var rig=NativeRig.read(product.report());
+        var elements=rows(product.model(),"elements");
+        var files=new TreeMap<String,byte[]>();
+        for(int i=0;i<rig.groups();i++) {
+            Budget.poll();
+            String name=NativeRig.path(id,i);
+            var model=merge(product.model(),map("elements",rig.cubes(i).stream().map(elements::get).toList()));
+            var item=map("model",merge(sub(product.item(),"model"),map("model","modelcore:item/"+name)));
+            files.put(PREFIX+"items/"+name+".json",json(item).getBytes(StandardCharsets.UTF_8));
+            files.put(PREFIX+"models/item/"+name+".json",json(model).getBytes(StandardCharsets.UTF_8));
+        }
+        return files;
+    }
+    private static void archives(Path target,List<Built> built,List<BuiltOutfit> outfits,
+                                 Options options,ModelCache cache,Progress progress) throws IOException {
         var files = new TreeMap<String,byte[]>();
         try (ZipInputStream in = new ZipInputStream(requireResource("/modelcore/base-module.zip"))) {
             for (ZipEntry entry; (entry = in.getNextEntry()) != null;) {
@@ -407,6 +490,8 @@ public final class PackBuilder {
                     "core/rendertype_outline.vsh",List.of("GL_KHR_shader_subgroup_basic","GL_KHR_shader_subgroup_ballot")));
         }
         files.put("assets/modelcore/modelcore.json", Json.write(info).getBytes(StandardCharsets.UTF_8));
+        files.put("modelcore/module.json", Json.write(merge(map("module",1), info)).getBytes(StandardCharsets.UTF_8));
+        String composerKey=ModelCache.contentKey("standalone-composer/"+Inputs.hash(resource("/adapters/26.3.json")),files);
         files.put("assets/modelcore/font/space.json", resource("/modelcore/controls/space.json"));
         files.put("assets/modelcore/font/controls.json", resource("/modelcore/controls/controls.json"));
         for (String control : CONTROLS)
@@ -419,6 +504,7 @@ public final class PackBuilder {
                     json(item.product().item()).getBytes(StandardCharsets.UTF_8));
             files.put("assets/modelcore/models/item/" + tag + ".json",
                     json(item.product().model()).getBytes(StandardCharsets.UTF_8));
+            files.putAll(parts(tag,item.product()));
         }
         if (!outfits.isEmpty()) {
             var providers = new ArrayList<Object>();
@@ -431,31 +517,30 @@ public final class PackBuilder {
             files.put("assets/modelcore/font/wardrobe.json",
                     Json.write(map("providers",providers)).getBytes(StandardCharsets.UTF_8));
         }
-        files.put("modelcore/module.json", Json.write(merge(map("module",1), info)).getBytes(StandardCharsets.UTF_8));
-        return zip(files);
-    }
-
-    private static byte[] pack(Path root, List<Built> built, List<BuiltOutfit> outfits, byte[] module) throws IOException {
-        Path temp = Files.createTempFile("modelcore-java-module-", ".zip");
-        try {
-            Files.write(temp, module);
-            var composerModule = lab.modelcore.composer.Module.open(temp);
-            var plan = new Composer(composerModule,List.of(),null).standalone();
-            require(plan.ready() && !plan.report().failed(), "Shader Composer rejected the generated module:\n" + plan.report());
-            var files = new TreeMap<String,byte[]>(plan.output());
-            for (var item : built) {
-                String tag = item.model().tag();
-                files.put("assets/modelcore/textures/item/" + tag + ".png", item.png());
-                files.put("assets/modelcore/items/" + tag + ".json",
-                        json(item.product().item()).getBytes(StandardCharsets.UTF_8));
-                files.put("assets/modelcore/models/item/" + tag + ".json",
-                        json(item.product().model()).getBytes(StandardCharsets.UTF_8));
-            }
-            for (var outfit : outfits)
-                files.put("assets/modelcore/textures/wardrobe/" + outfit.id() + ".png", outfit.png());
-            return zip(files);
-        } finally {
-            Files.deleteIfExists(temp);
+        String moduleKey=ModelCache.contentKey("module",files);
+        Path module=target.resolve(MODULE);
+        if(cache.restore(moduleKey,module)) progress.diagnostic("module cache hit");
+        else {
+            writeZip(module,files);
+            cache.store(moduleKey,module);
+        }
+        var core=cache.readFiles(composerKey);
+        if(core==null) {
+            var composerModule=lab.modelcore.composer.Module.fromEntries(files);
+            var plan=new Composer(composerModule,List.of(),null).standalone(Budget::poll);
+            require(plan.ready() && !plan.report().failed(), "Shader Composer rejected the generated module:\n"+plan.report());
+            core=new TreeMap<>(plan.output());
+            core.keySet().removeAll(files.keySet());
+            cache.writeFiles(composerKey,core);
+        } else progress.diagnostic("composer cache hit");
+        files.keySet().removeIf(key->!key.startsWith("assets/"));
+        files.putAll(core);
+        Path pack=target.resolve(PACK);
+        String packKey=ModelCache.contentKey("standalone",files);
+        if(cache.restore(packKey,pack)) progress.diagnostic("pack cache hit");
+        else {
+            writeZip(pack,files);
+            cache.store(packKey,pack);
         }
     }
 
@@ -465,25 +550,71 @@ public final class PackBuilder {
         return out;
     }
 
-    static byte[] zip(Map<String,byte[]> files) throws IOException {
-        var bytes = new ByteArrayOutputStream();
-        try (ZipOutputStream zip = new ZipOutputStream(bytes)) {
-            for (var file : files.entrySet()) {
-                Budget.poll();
-                ZipEntry entry = new ZipEntry(file.getKey());
-                entry.setTime(946_684_800_000L);
-                zip.putNextEntry(entry);
-                byte[] data=file.getValue();
-                for(int i=0;i<data.length;i+=65536) {
-                    Budget.poll();
-                    zip.write(data,i,Math.min(65536,data.length-i));
-                }
-                zip.closeEntry();
-            }
+    /** Deterministic archive output without first constructing the complete ZIP in memory. */
+    static void writeZip(Path destination, Map<String,byte[]> files) throws IOException {
+        try(var staged=new StagedZip(destination)) {
+            for(var file:files.entrySet()) staged.put(file.getKey(),file.getValue());
+            staged.finish();
         }
-        return bytes.toByteArray();
     }
 
+    static void writeZip(OutputStream outputStream, Map<String,byte[]> files) throws IOException {
+        try (ZipOutputStream zip = new ZipOutputStream(outputStream)) {
+            for (var file : files.entrySet()) {
+                putEntry(zip,file.getKey(),file.getValue());
+            }
+        }
+    }
+
+    private static void putEntry(ZipOutputStream zip,String name,byte[] data) throws IOException {
+        Budget.poll();
+        ZipEntry entry=new ZipEntry(name);
+        entry.setTime(946_684_800_000L);
+        zip.putNextEntry(entry);
+        for(int i=0;i<data.length;i+=65536) {
+            Budget.poll();
+            zip.write(data,i,Math.min(65536,data.length-i));
+        }
+        zip.closeEntry();
+    }
+
+    /** Writes entries while compressing; finish() publishes the archive and close() discards failures. */
+    private static final class StagedZip implements AutoCloseable {
+        private final Path destination,temporary;
+        private final ZipOutputStream zip;
+        private boolean finished;
+        StagedZip(Path destination) throws IOException {
+            this.destination=destination.toAbsolutePath();
+            Files.createDirectories(this.destination.getParent());
+            temporary=Files.createTempFile(this.destination.getParent(),".modelcore-pack-",".tmp");
+            try {
+                zip=new ZipOutputStream(new BufferedOutputStream(Files.newOutputStream(temporary),65536));
+            } catch(IOException | RuntimeException e) {
+                Files.deleteIfExists(temporary);
+                throw e;
+            }
+        }
+        void put(String name,byte[] data) throws IOException { putEntry(zip,name,data); }
+        void finish() throws IOException {
+            zip.finish();
+            zip.flush();
+            zip.close();
+            Budget.poll();
+            Files.move(temporary,destination);
+            finished=true;
+        }
+        @Override public void close() throws IOException {
+            if(!finished) {
+                try { zip.close(); } finally { Files.deleteIfExists(temporary); }
+            }
+        }
+    }
+
+    private static byte[] encode(BufferedImage image,Budget budget) throws IOException {
+        try(var encoding=budget.reserve((256L<<10)+20L*image.getWidth()*image.getHeight())) {
+            return png(image);
+        }
+    }
     static byte[] png(BufferedImage image) throws IOException {
         var out = new ByteArrayOutputStream();
         Budget.poll();
@@ -500,7 +631,10 @@ public final class PackBuilder {
                     public void thumbnailComplete(javax.imageio.ImageWriter w) {}
                     public void writeAborted(javax.imageio.ImageWriter w) {}
                 });
-                writer.write(image);
+                var params=writer.getDefaultWriteParam();
+                params.setCompressionMode(javax.imageio.ImageWriteParam.MODE_EXPLICIT);
+                params.setCompressionQuality(0f);
+                writer.write(null,new javax.imageio.IIOImage(image,null,null),params);
             } finally { writer.dispose(); }
         }
         return out.toByteArray();
@@ -515,7 +649,12 @@ public final class PackBuilder {
         return in;
     }
     private static void write(Path file, byte[] bytes) throws IOException {
-        Files.write(file, bytes, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
+        try(var stream=Files.newOutputStream(file,StandardOpenOption.CREATE_NEW,StandardOpenOption.WRITE)) {
+            for(int i=0;i<bytes.length;i+=65536) {
+                Budget.poll();
+                stream.write(bytes,i,Math.min(65536,bytes.length-i));
+            }
+        }
     }
 
     static Map<String,Object> receipt(Path dir) throws IOException {
@@ -556,8 +695,17 @@ public final class PackBuilder {
             var about = obj(Json.parse(new String(pack.getInputStream(pack.getEntry("assets/modelcore/modelcore.json")).readAllBytes(),StandardCharsets.UTF_8)));
             var copy = new LinkedHashMap<String,Object>(info); copy.remove("module");
             require(copy.equals(about),"pack and module manifests differ");
-            var rows = list(Json.parse(Files.readString(dir.resolve(REPORT))));
+            var rows = list(Json.parse(Files.readString(dir.resolve(REPORT)),Budget::poll,1_000_000));
             require(!rows.isEmpty() && Files.readAllLines(dir.resolve(CATALOG)).size() == rows.size(), "catalog/report mismatch");
+            for(var raw:rows) {
+                var row=obj(raw);
+                if(!row.containsKey("native_motion")) continue;
+                var rig=NativeRig.read(row);
+                for(int i=0;i<rig.groups();i++) for(String folder:List.of("items/","models/item/")) {
+                    String part=PREFIX+folder+NativeRig.path(str(row,"id",""),i)+".json";
+                    require(pack.getEntry(part)!=null && module.getEntry(part)!=null,"Missing Native part "+part);
+                }
+            }
         }
         if (Files.exists(receipt)) require(Json.object(Json.parse(Files.readString(receipt)),"receipt").equals(receipt(dir)),"receipt mismatch");
     }

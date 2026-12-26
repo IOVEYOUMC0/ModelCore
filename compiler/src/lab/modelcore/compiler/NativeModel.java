@@ -11,8 +11,9 @@ public final class NativeModel {
     static void validate(Scene scene,Map<String,Object> options) {
         require(scene.triangles.isEmpty(),"Native cannot represent triangles");
         require(!flag(sub(options,"world"),"stretch",false),"Native cannot stretch");
-        require(Animation.select(scene,options).stream().allMatch(a->a.length==0 && a.name.equals("static")),
-            "Native requires a static pose");
+        if(!flag(options,"native_motion",false))
+            require(Animation.select(scene,options).stream().allMatch(a->a.length==0 && a.name.equals("static")),
+                "Native requires a static pose or native_motion=true");
         require(scene.textures.stream().allMatch(t->t.frames()==1) && scene.boxes.stream().noneMatch(Scene.Box::glow),
             "Native cannot preserve emissive or animated materials");
         require("directional".equals(str(options,"lighting","directional")) && !options.containsKey("texture_clock"),
@@ -21,7 +22,9 @@ public final class NativeModel {
     public static Product compile(String id,Scene scene,Map<String,Object> options,Budget budget) {
         validate(scene,options);
         budget.check((1L<<20)+scene.boxes.size()*8192L);
-        var geometry=rest(scene);
+        var report=map();
+        var geometry=flag(options,"native_motion",false)
+            ? NativeRig.bake(scene,options,budget,report) : rest(scene);
         var bounds=empty();
         for(var g:geometry) union(bounds,g.bounds);
         var centre=mid(bounds);
@@ -29,10 +32,18 @@ public final class NativeModel {
         var art=new Artwork(scene,2);
         int width=Math.max(8,Integer.highestOneBit(art.width-1)*2);
         require(width<=4096 && art.height<=4096,"Native artwork exceeds 4096");
-        budget.check(12L*width*art.height);
-        var image=new BufferedImage(width,art.height,BufferedImage.TYPE_INT_ARGB);
-        art.draw(image,0);
-        return Product.create(id,options,image,bounds,elements(geometry,art,centre,24/extent(bounds),width,art.height,0),map());
+        try(var output=budget.reserve(12L*width*art.height)) {
+            var image=new BufferedImage(width,art.height,BufferedImage.TYPE_INT_ARGB);
+            art.draw(image,0);
+            // Report the actual packed sprite, including edge pixels sampled by filtering.
+            boolean motion=report.containsKey("native_motion");
+            report.put("capabilities",map("world",true,"vanilla_world",true,"gui",false,
+                "animated",motion,"native_motion",motion,"translucent_texture",art.partial,
+                "needs_core_shader_for_world",false,"emissive_faces",false,"experimental",motion));
+            var product=Product.create(id,options,image,bounds,elements(geometry,art,centre,24/extent(bounds),width,art.height,0),report);
+            if(report.containsKey("native_motion")) report.put("world_bounds",report.remove("motion_bounds"));
+            return product;
+        }
     }
     static void expand(List<Geometry> geometry,double[] centre,double[] b) {
         for(var g:geometry) for(int i=0;i<3;i++) {

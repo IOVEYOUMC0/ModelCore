@@ -10,6 +10,8 @@ import javax.imageio.ImageIO;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.io.TempDir;
 import lab.modelcore.compiler.*;
+import lab.modelcore.composer.Json;
+import java.util.zip.ZipFile;
 import static lab.modelcore.compiler.Data.*;
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -67,6 +69,171 @@ class CacheTest {
         cache.clean();
         assertFalse(Files.exists(file));
         try(var files=Files.list(dir)) { assertTrue(files.noneMatch(f->f.toString().endsWith(".tmp"))); }
+    }
+
+    @Test void fullArchiveAndComposerRecovery() throws Exception {
+        var events=new ArrayList<String>();
+        var listener=new PackBuilder.Progress() {
+            public void update(int done,int total,String id) {}
+            public void diagnostic(String text) { events.add(text); }
+        };
+        var options=new PackBuilder.Options(2,900,Duration.ofSeconds(90),256L<<20,root);
+        var cold=root.resolve("cold");
+        PackBuilder.build(Path.of("."),cold,options,listener);
+        assertTrue(events.isEmpty());
+        var hot=root.resolve("hot");
+        PackBuilder.build(Path.of("."),hot,options,listener);
+        assertEquals(2,events.stream().filter(e->e.startsWith("wardrobe")).count());
+        assertTrue(events.containsAll(List.of("module cache hit","composer cache hit","pack cache hit")));
+        var cache=root.resolve("modelcore-v5");
+        int damaged=0;
+        try(var files=Files.list(cache)) {
+            for(var file:files.toList()) {
+                if(file.toString().endsWith(".bin")) {
+                    Files.writeString(file,"truncated");
+                    damaged++;
+                } else if(file.toString().endsWith(".zip")) {
+                    boolean composer;
+                    try(var zip=new java.util.zip.ZipFile(file.toFile())) { composer=zip.getEntry("pack.mcmeta")!=null; }
+                    if(composer) { Files.writeString(file,"corrupt"); damaged++; }
+                }
+            }
+        }
+        assertEquals(3,damaged);
+        events.clear();
+        var recovered=root.resolve("recovered");
+        PackBuilder.build(Path.of("."),recovered,options,listener);
+        assertEquals(2,events.size());
+        for(String name:PackBuilder.ARTIFACTS) {
+            assertEquals(-1,Files.mismatch(cold.resolve(name),hot.resolve(name)));
+            assertEquals(-1,Files.mismatch(cold.resolve(name),recovered.resolve(name)));
+        }
+        events.clear();
+        var changed=new PackBuilder.Options(1,901,Duration.ofSeconds(90),256L<<20,root);
+        PackBuilder.build(Path.of("."),root.resolve("changed"),changed,listener);
+        assertEquals(2,events.size());
+        assertTrue(events.stream().allMatch(e->e.startsWith("wardrobe")));
+    }
+
+    @Test void archiveConcurrencyAndEviction() throws Exception {
+        var cache=new ModelCache(root,budget);
+        var input=Files.writeString(root.resolve("input"),"a".repeat(120000));
+        String key="b".repeat(64);
+        try(var pool=Executors.newFixedThreadPool(4)) {
+            var futures=new ArrayList<Future<?>>();
+            for(int i=0;i<8;i++) {
+                Path out=root.resolve("out"+i);
+                futures.add(pool.submit(()->{
+                    cache.store(key,input);
+                    assertTrue(cache.restore(key,out));
+                    assertEquals(-1,Files.mismatch(input,out));
+                    return null;
+                }));
+            }
+            for(var f:futures) f.get();
+        }
+        cache.prune(1000,512);
+        assertFalse(cache.restore(key,root.resolve("expired")));
+        assertEquals(0,budget.reserved());
+    }
+
+    @Test void nativeProgressAndOutputRace() throws Exception {
+        Files.createDirectory(root.resolve("pack"));
+        Files.createDirectory(root.resolve("examples"));
+        Files.copy(Path.of("examples/lantern.bbmodel"),root.resolve("examples/lantern.bbmodel"));
+        var rows=new ArrayList<Object>();
+        for(String name:List.of("one","two")) rows.add(map("file","examples/lantern.bbmodel","name",name,
+            "id",name,"animation","static","backend","native"));
+        Files.writeString(root.resolve("pack/gallery.json"),json(rows));
+        var progress=new ArrayList<Integer>();
+        var output=root.resolve("native.zip");
+        assertThrows(FileAlreadyExistsException.class,()->PackBuilder.buildNativeOnly(root,output,
+            PackBuilder.Options.defaults(),(done,total,id)->{
+                assertEquals(2,total);
+                progress.add(done);
+                if(done==total) try { Files.writeString(output,"concurrent writer"); }
+                catch(java.io.IOException error) { fail(error); }
+            }));
+        assertEquals(List.of(1,2),progress);
+        assertEquals("concurrent writer",Files.readString(output));
+        try(var files=Files.list(root)) { assertTrue(files.noneMatch(p->p.toString().endsWith(".tmp"))); }
+    }
+
+    @Test void groupedNativeItemsMatchBindGeometryAndCache() throws Exception {
+        Files.createDirectory(root.resolve("pack"));
+        Files.createDirectory(root.resolve("examples"));
+        String source="examples/manta.bbmodel";
+        Files.copy(Path.of(source),root.resolve(source));
+        var model=map("file",source,"name","Ray","id","manta","backend","native",
+            "native_motion",true,"animation","idle","world",map("origin",List.of(2,-4,3),"scale",1.25));
+        Files.writeString(root.resolve("pack/gallery.json"),json(List.of(model)));
+        var options=new PackBuilder.Options(2,900,Duration.ofSeconds(60),256L<<20,root.resolve("cache"));
+        Path cold=root.resolve("cold"),hot=root.resolve("hot"),vanilla=root.resolve("vanilla.zip");
+        assertEquals(0,PackBuilder.build(root,cold,options,null).cacheHits());
+        assertEquals(1,PackBuilder.build(root,hot,options,null).cacheHits());
+        try(var files=Files.list(cold)) {
+            for(var file:files.toList()) assertEquals(-1,Files.mismatch(file,hot.resolve(file.getFileName())));
+        }
+        PackBuilder.buildNativeOnly(root,vanilla,options,null);
+        var report=obj(list(Json.parse(Files.readString(cold.resolve(PackBuilder.REPORT)))).getFirst());
+        NativeRig rig=NativeRig.read(report);
+        assertEquals(10,rig.groups());
+        assertTrue(flag(sub(report,"capabilities"),"native_motion",false));
+        assertTrue(flag(sub(report,"capabilities"),"vanilla_world",false));
+        assertFalse(flag(sub(report,"capabilities"),"gui",true));
+        try(var pack=new ZipFile(cold.resolve(PackBuilder.PACK).toFile());
+            var nativeZip=new ZipFile(vanilla.toFile())) {
+            assertTrue(nativeZip.stream().noneMatch(e->e.getName().contains("shaders/")));
+            for(var item:nativeZip.stream().toList()) {
+                if(item.getName().equals("pack.mcmeta")) continue;
+                try(var full=pack.getInputStream(pack.getEntry(item.getName()));var pure=nativeZip.getInputStream(item)) {
+                    assertArrayEquals(full.readAllBytes(),pure.readAllBytes(),item.getName());
+                }
+            }
+            var base=asset(nativeZip,"models/item/manta");
+            var transform=sub(asset(nativeZip,"items/manta"),"model").get("transformation");
+            var elements=rows(base,"elements");
+            assertEquals(34,elements.size());
+            for(int i=0;i<rig.groups();i++) {
+                String path=NativeRig.path("manta",i);
+                var part=asset(nativeZip,"models/item/"+path);
+                assertEquals(rig.cubes(i).stream().map(elements::get).toList(),rows(part,"elements"));
+                assertEquals(base.get("textures"),part.get("textures"));
+                var item=sub(asset(nativeZip,"items/"+path),"model");
+                assertEquals("modelcore:item/"+path,item.get("model"));
+                assertEquals(transform,item.get("transformation"));
+            }
+        }
+    }
+
+    @Test void nativeSpriteAlphaCapabilityFollowsTextureChanges() throws Exception {
+        Path models=Files.createDirectory(root.resolve("models"));
+        Files.writeString(models.resolve("strip.geo.json"),"""
+            {"format_version":"1.12.0","minecraft:geometry":[{
+              "description":{"identifier":"geometry.strip","texture_width":16,"texture_height":16},
+              "bones":[{"name":"root","pivot":[0,0,0],"cubes":[{"origin":[0,0,0],"size":[2,2,2],"uv":[0,0]}]}]
+            }]}
+            """);
+        Files.writeString(models.resolve("strip.ui.json"),json(map("backend","native","animation","static")));
+        var image=new BufferedImage(16,16,BufferedImage.TYPE_INT_ARGB);
+        var options=new PackBuilder.Options(1,900,Duration.ofSeconds(30),128L<<20,root.resolve("cache"));
+        for(int alpha:List.of(255,128,0)) {
+            for(int y=0;y<16;y++) for(int x=0;x<16;x++) image.setRGB(x,y,(alpha<<24)|0x33aabb);
+            ImageIO.write(image,"png",models.resolve("strip.png").toFile());
+            var out=root.resolve("alpha-"+alpha);
+            assertEquals(0,PackBuilder.build(root,out,options,null).cacheHits());
+            var report=obj(list(Json.parse(Files.readString(out.resolve(PackBuilder.REPORT)))).getFirst());
+            var caps=sub(report,"capabilities");
+            assertEquals(alpha==128,caps.get("translucent_texture"));
+            assertEquals(true,caps.get("vanilla_world"));
+            assertEquals(false,caps.get("native_motion"));
+        }
+    }
+
+    private static Map<String,Object> asset(ZipFile zip,String path) throws Exception {
+        try(var in=zip.getInputStream(zip.getEntry("assets/modelcore/"+path+".json"))) {
+            return obj(Json.parse(new String(in.readAllBytes(),java.nio.charset.StandardCharsets.UTF_8)));
+        }
     }
 
     @Test void cancelDuringBuild() throws Exception {

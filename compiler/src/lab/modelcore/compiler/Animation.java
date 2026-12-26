@@ -57,7 +57,8 @@ public final class Animation {
                 if(mirror && at<=3) { values[0]*=-1; if(at==0) values[1]*=-1; }
             }
         }
-        dynamic|=pre.toString().contains("time") || post.toString().contains("time");
+        dynamic|=pre.toString().toLowerCase(Locale.ROOT).contains("time")
+            || post.toString().toLowerCase(Locale.ROOT).contains("time");
         Key key=new Key(time,start,Objects.equals(pre,post)?start:point(post,at,mirror,params),interpolation,Easing.read(raw),handles);
         var keys=tracks.computeIfAbsent(new Channel(bone,at),k->new TreeMap<>());
         require(keys.put(time,key)==null,"Duplicate key at "+time);
@@ -167,6 +168,11 @@ public final class Animation {
         }
     }
     private final List<Layer> layers=new ArrayList<>();
+    boolean procedural() {
+        if(dynamic) return true;
+        for(var layer:layers) if(layer.clip.procedural()) return true;
+        return false;
+    }
     static Animation bind() { return new Animation("static",0,"loop"); }
     private void layer(Layer l) {
         require(l.clip!=null && l.speed>=.01 && l.speed<=16 && l.offset>=0 && Math.abs(l.weight)<=10,
@@ -246,6 +252,18 @@ public final class Animation {
         }
         return global.contains(bone) || tracks.keySet().stream().anyMatch(c->c.bone==bone);
     }
+    /**
+     * Linear/step tracks are already represented by their authored knots and left limits.
+     * Curved, layered and query-driven tracks need probes between uniform nodes as well.
+     */
+    boolean needsDenseProbes() {
+        if(dynamic || layers.size()>1 || !smooth.isEmpty()) return true;
+        if(layers.size()==1) return layers.getFirst().clip.needsDenseProbes();
+        for(var track:tracks.values()) for(var key:track.values())
+            if(key.handles!=null || key.easing!=null || key.mode.equals("catmullrom"))
+                return true;
+        return false;
+    }
     public int rate() {
         if(length==0) return 0;
         double loops=1200/length;
@@ -306,8 +324,28 @@ public final class Animation {
             Key a=null;
             for(var b:keys.values()) {
                 Budget.poll();
-                if(a!=null && (a.mode.equals("catmullrom") || b.mode.equals("catmullrom"))
-                        && !a.mode.equals("step") && b.easing==null) {
+                if(a!=null && (a.handles!=null || b.handles!=null) && !a.mode.equals("step")
+                        && !a.mode.equals("catmullrom") && !b.mode.equals("catmullrom") && b.easing==null) {
+                    // Solve dy/du=0, then map each root through the time handles x(u).
+                    double span=b.time-a.time;
+                    for(int i=0;i<3;i++) {
+                        double y0=a.post[i].at(a.time),y3=b.pre[i].at(b.time);
+                        double y1=y0+(a.handles==null?0:a.handles[3][i]);
+                        double y2=y3+(b.handles==null?0:b.handles[1][i]);
+                        double A=y3-3*y2+3*y1-y0,B=y2-2*y1+y0,C=y1-y0;
+                        double d=B*B-A*C;
+                        if(d<0) continue;
+                        double r=a.handles==null?0:Math.clamp(a.handles[2][i]/span,0,1);
+                        double l=b.handles==null?1:1+Math.clamp(b.handles[0][i]/span,-1,0);
+                        for(int sign=-1;sign<=1;sign+=2) {
+                            double x=Math.abs(A)<1e-12?-C/(2*B):(-B+sign*Math.sqrt(d))/A;
+                            double y=1-x;
+                            if(x>0 && x<1) result.add(a.time+span*(3*y*y*x*r+3*y*x*x*l+x*x*x));
+                        }
+                    }
+                } else if(a!=null && (a.mode.equals("catmullrom") || b.mode.equals("catmullrom")
+                        || b.easing!=null && b.easing.curve().equals("catmullrom"))
+                        && !a.mode.equals("step") && (b.easing==null || b.easing.curve().equals("catmullrom"))) {
                     // Recover the cubic coefficients from four evenly spaced values, then
                     // add both stationary points to the targets used by framing and fitting.
                     double span=b.time-a.time;
@@ -328,14 +366,14 @@ public final class Animation {
         }
         return result.stream().mapToDouble(Double::doubleValue).toArray();
     }
-    private double sample(NavigableMap<Double,Key> track,double t,int i) { return sample(track,t,t,i); }
-    private double sample(NavigableMap<Double,Key> track,double t,double life,int i) {
-        var left=track.floorEntry(t);
-        if(left==null) return track.firstEntry().getValue().pre[i].at(t,life);
-        var a=left.getValue(); var right=track.higherEntry(t);
+    private double sample(NavigableMap<Double,Key> track,double t,int i) {
+        var right=track.higherEntry(t);
+        return sample(track,track.floorEntry(t).getValue(),right==null?null:right.getValue(),t,t,i);
+    }
+    private double sample(NavigableMap<Double,Key> track,Key a,Key b,double t,double life,int i) {
+        if(a==null) return b.pre[i].at(t,life);
         double u=a.post[i].at(t,life);
-        if(right==null) return u;
-        Key b=right.getValue();
+        if(b==null) return u;
         double f=(t-a.time)/(b.time-a.time),v=b.pre[i].at(t,life);
         if(b.easing!=null && !b.easing.curve().equals("catmullrom")) return u+(v-u)*b.easing.at(f);
         if(a.mode.equals("step")) return u;
@@ -366,6 +404,8 @@ public final class Animation {
         public final double[] matrix;
         public final boolean[] shown;
         private final double[] state,local=new double[12],tmp=new double[3];
+        private final double[] quatA=new double[4],quatB=new double[4],spin=new double[12];
+        private final double[] orient=new double[12],frame=new double[9],zero=new double[3];
         public Pose(Scene scene) {
             int n=scene.bones.size(); matrix=new double[n*12]; shown=new boolean[n]; state=new double[10*n];
         }
@@ -382,7 +422,8 @@ public final class Animation {
         for(int i=0;i<scene.bones.size();i++) {
             var b=scene.bones.get(i);
             Affine.set(out.local,0,b.pivot(),state,10*i,state);
-            if(b.parent()>=0 && global.contains(i)) Affine.global(out.matrix,12*b.parent(),out.local,b.pivot(),state,10*i);
+            if(b.parent()>=0 && global.contains(i))
+                Affine.global(out.matrix,12*b.parent(),out.local,b.pivot(),state,10*i,out.frame);
             if(b.parent()<0) System.arraycopy(out.local,0,out.matrix,12*i,12);
             else Affine.compose(out.matrix,b.parent()*12,out.local,0,out.matrix,i*12);
             out.shown[i]=state[10*i+9]>.5 && (b.parent()<0 || out.shown[b.parent()]);
@@ -394,19 +435,21 @@ public final class Animation {
             Channel c=track.getKey();
             int bone=c.bone+layer.shift;
             double[] rotation=scene.bones.get(bone).rotation();
-            boolean spherical=false;
-            if(c.offset==0 && smooth.contains(c.bone)) {
-                var keys=track.getValue();
-                var left=keys.floorEntry(t); var right=keys.higherEntry(t);
-                Key a=left==null?keys.firstEntry().getValue():left.getValue();
-                Key b=right==null?a:right.getValue();
+            var keys=track.getValue();
+            var left=keys.floorEntry(t); var right=keys.higherEntry(t);
+            Key a=left==null?null:left.getValue();
+            Key b=right==null?null:right.getValue();
+            boolean spherical=c.offset==0 && smooth.contains(c.bone);
+            if(spherical) {
+                if(a==null) a=b;
+                if(b==null) b=a;
                 double f=left==null || a==b || a.mode.equals("step")?0:(t-a.time)/(b.time-a.time);
-                Affine.slerp(rotation,left==null?a.pre:a.post,b.pre,t,life,f,out.tmp,0);
-                spherical=true;
+                Affine.slerp(rotation,left==null?a.pre:a.post,b.pre,t,life,f,out.tmp,0,
+                    out.quatA,out.quatB,out.spin,out.local,out.orient,out.zero);
             }
             for(int j=0;j<(c.offset==9?1:3);j++) {
                 int k=bone*10+c.offset+j;
-                double value=spherical?out.tmp[j]-rotation[j]:sample(track.getValue(),t,life,j);
+                double value=spherical?out.tmp[j]-rotation[j]:sample(keys,a,b,t,life,j);
                 if(c.offset==3) value*=layer.gain;
                 require(Double.isFinite(value),"Non-finite animation");
                 if(c.offset==9) {

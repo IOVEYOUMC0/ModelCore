@@ -27,7 +27,9 @@ class ProtocolTest {
     }
     Scene read(Map<String,Object> options) throws Exception {
         Path file=Files.writeString(dir.resolve("test.bbmodel"),json(doc));
-        return new ModelReader(new Inputs(dir,budget),file,options).load();
+        try(var inputs=new Inputs(dir,budget)) {
+            return new ModelReader(inputs,file,options).load();
+        }
     }
     static int texel(BufferedImage image,int x,int y) {
         int argb=image.getRGB(x,y);
@@ -57,6 +59,52 @@ class ProtocolTest {
         assertEquals(0xff8080,texel(image,x+1,y+3));
         for(int row=4;row<=5;row++) assertEquals(texel(image,x,y+row),texel(image,x+2,y+row));
         assertThrows(IllegalArgumentException.class,()->NativeModel.compile("quad",scene,map(),budget));
+    }
+    @Test void curvedMeshKeepsEveryTriangle() throws Exception {
+        var vertices=new LinkedHashMap<String,Object>();
+        var faces=new LinkedHashMap<String,Object>();
+        int n=24;
+        for(int y=0;y<=n;y++) for(int x=0;x<=n;x++) {
+            int i=y*(n+1)+x;
+            String a="v"+i,b="v"+(i+1),c="v"+(i+n+2),d="v"+(i+n+1);
+            vertices.put(a,List.of(x,y,Math.sin(x*.4)*Math.cos(y*.3)));
+            if(x<n && y<n) faces.put("f"+i,map("vertices",List.of(a,b,c,d),"texture",0,
+                "uv",map(a,List.of(0,0),b,List.of(4,0),c,List.of(4,4),d,List.of(0,4))));
+        }
+        mesh.put("vertices",vertices);
+        mesh.put("faces",faces);
+        var scene=read(map());
+        int count=2*n*n;
+        assertEquals(count,scene.triangles.size());
+        var product=new RayTile(scene,map(),budget).compile("surface");
+        assertEquals(count,integer(product.report().get("primitives")));
+        var tile=product.image();
+        assertEquals(7*count,texel(tile,6,0));
+        for(int i=0;i<count;i++) assertEquals(2,(word(tile,7*i+4)>>18)&3);
+        assertEquals(0,budget.reserved());
+    }
+    @Test void longDuplicateClipsShareExactEndpoints() throws Exception {
+        var position=map("0",List.of(0,0,0),"120",List.of(8,0,0));
+        var clip=map("animation_length",120,"bones",map("root",map("position",position)));
+        Files.writeString(dir.resolve("test.animation.json"),json(map("animations",map("idle",clip,"copy",clip))));
+        var options=map("animations","all");
+        var result=new RayTile(read(options),options,budget).compile("long");
+        var tile=result.image();
+        int table=texel(tile,8,0),windows=word(tile,table+1)&65535;
+        assertEquals(240,windows);
+        assertEquals(windows,word(tile,table+9)&65535);
+        int dir=word(tile,table+2),copy=word(tile,table+10);
+        for(int w=0;w<windows;w++) {
+            int entry=dir+4*w+2;
+            assertEquals(0x1001,word(tile,entry+1)); // rigid, one linear interval
+            assertEquals(word(tile,dir+2)+4*w,word(tile,entry));
+            assertEquals(word(tile,entry),word(tile,copy+4*w+2));
+            assertEquals(word(tile,entry+1),word(tile,copy+4*w+3));
+        }
+        var pose=sub(result.report(),"pose");
+        assertEquals(windows+1,integer(pose.get("samples")));
+        assertTrue(get(pose,"max_error",1)<=.05);
+        assertEquals(0,budget.reserved());
     }
     @Test void armatureReferences() throws Exception {
         var bone=map("uuid","joint","type","armature_bone","origin",List.of(1,0,0),
@@ -101,6 +149,54 @@ class ProtocolTest {
         assertEquals(8,word(image,clipAt+1)&65535);
         assertEquals(15,word(image,dir+4*4+3)>>12);
         assertEquals(0,word(image,dir+4*2+3)&4095);
+    }
+    @Test void bezierExtremumAndMixedLayers() throws Exception {
+        var key0=map("channel","position","time",0,"interpolation","bezier","data_points",List.of(0),
+            "bezier_right_time",List.of(.1,.1,.1),"bezier_right_value",List.of(0,2,0));
+        var key1=map("channel","position","time",1,"interpolation","bezier","data_points",List.of(0),
+            "bezier_left_time",List.of(-.3,-.3,-.3),"bezier_left_value",List.of(0,2,0));
+        doc.put("animations",List.of(map("name","curve","length",1,
+            "animators",map("root",map("keyframes",List.of(key0,key1)))),
+            map("name","wave","length",1,"animators",map("root",map("keyframes",List.of(
+                map("channel","rotation","time",0,"data_points",List.of(map("z","3*math.sin(q.anim_time*3600)")))))))));
+        var options=map("animation","curve","blend",List.of(map("animation","wave","weight",.5)));
+        Scene scene=read(options);
+        var clip=Animation.select(scene,options).getFirst();
+        assertTrue(clip.needsDenseProbes());
+        assertTrue(Arrays.stream(clip.knots()).anyMatch(t->Math.abs(t-.425)<1e-9));
+        var pose=new Animation.Pose(scene);
+        clip.pose(scene,.425,pose);
+        assertEquals(1.5,pose.matrix[7],1e-8);
+        var report=new RayTile(scene,options,budget).compile("mixed").report();
+        assertTrue(get(sub(report,"pose"),"max_error",1)<=.05);
+        assertEquals(0,budget.reserved());
+    }
+    @Test void aliasedExpressionCannotBecomeStatic() throws Exception {
+        var wave=List.of(0,"math.sin(q.anim_time*276480)",0);
+        var clip=map("animation_length",1,"bones",map("root",map("position",wave)));
+        Files.writeString(dir.resolve("test.animation.json"),json(map("animations",map("idle",clip))));
+        var scene=read(map());
+        try {
+            var result=new RayTile(scene,map(),budget).compile("alias");
+            assertTrue(get(sub(result.report(),"pose"),"samples",0)>1);
+        } catch(IllegalArgumentException failed) {
+            assertTrue(failed.getMessage().contains("Cannot represent bone"),failed.getMessage());
+        }
+        assertEquals(0,budget.reserved());
+    }
+    @Test void reflectedAndSingularAffinePoses() throws Exception {
+        var clip=map("animation_length",1,"bones",map("root",map("scale",
+            map("0",List.of(-1,1,1),"0.5",List.of(0,1,1),"1",List.of(1,1,1)))));
+        Files.writeString(dir.resolve("test.animation.json"),json(map("animations",map("idle",clip))));
+        var scene=read(map());
+        var motion=Animation.select(scene,map()).getFirst();
+        var pose=new Animation.Pose(scene);
+        motion.pose(scene,0,pose);
+        assertEquals(-1,TrackEncoder.det(pose.matrix,0),1e-9);
+        motion.pose(scene,.5,pose);
+        assertEquals(0,TrackEncoder.det(pose.matrix,0),1e-9);
+        var result=new RayTile(scene,map(),budget).compile("reflected");
+        assertTrue(get(sub(result.report(),"pose"),"max_error",1)<=.05);
     }
     @Test void attachmentAndClock() throws Exception {
         Files.writeString(dir.resolve("child.bbmodel"),json(doc));

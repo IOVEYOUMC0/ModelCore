@@ -33,8 +33,9 @@ final class Tape {
         vector(data,at+2,box[3],box[4],box[5],512);
     }
     void quaternion(int at,double[] m) { quaternion(data,at,m,null,0); }
-    static void quaternion(int[] data,int at,double[] m,double[] decoded,int offset) {
-        double[] q={1+m[0]-m[5]-m[10],1-m[0]+m[5]-m[10],1-m[0]-m[5]+m[10],1+m[0]+m[5]+m[10]};
+    static int rotation(double[] m,double[] q) {
+        q[0]=1+m[0]-m[5]-m[10]; q[1]=1-m[0]+m[5]-m[10];
+        q[2]=1-m[0]-m[5]+m[10]; q[3]=1+m[0]+m[5]+m[10];
         int largest=0;
         for(int i=1;i<4;i++) if(q[i]>q[largest]) largest=i;
         double denom=2*Math.sqrt(q[largest]);
@@ -46,6 +47,12 @@ final class Tape {
             q[k]=(m[4*k+i]+m[4*i+k])/denom;
             q[3]=(m[4*k+j]-m[4*j+k])/denom;
         }
+        q[largest]=denom/4;
+        return largest;
+    }
+    static void quaternion(int[] data,int at,double[] m,double[] decoded,int offset) {
+        double[] q=new double[4];
+        int largest=rotation(m,q);
         long packed=(long)largest<<45;
         double sum=0;
         for(int i=0,b=0;i<4;i++) if(i!=largest) {

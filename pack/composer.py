@@ -13,7 +13,10 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 from inputs import need
 
-JAR = Path(__file__).resolve().parent.parent / "composer/ModelCore-Composer.jar"
+_COMPOSER = Path(__file__).resolve().parent.parent / "composer"
+JAR = _COMPOSER / "build/libs/ModelCore-Composer.jar"
+if not JAR.is_file():
+    JAR = _COMPOSER / "ModelCore-Composer.jar"
 CORE = "assets/minecraft/shaders/core/"
 INCLUDE = "assets/minecraft/shaders/include/"
 NAMES = "text.vsh", "text.fsh", "item.vsh", "item.fsh", "rendertype_outline.vsh", "rendertype_outline.fsh"
