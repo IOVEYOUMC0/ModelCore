@@ -37,7 +37,7 @@ public final class CatalogTest {
 
             c = load(file, "\uFEFFa-1\t晴空\tmodelcore:item/a-1\r\n# comment\r\n\nB.2\t一二三四五六七八九十\tmodelcore:item/b.2\r\n" +
                 "bad\tcolumn\nfoo\t\tmodelcore:item/foo\nY\t坏贴图\tmodelcore:font/y\nrepeat\t重复贴图\tmodelcore:item/a-1\n" +
-                "A-1\t重复ID\tmodelcore:item/a-2\nupper\t大写\tmodelcore:item/Upper\nx\t列过多\tmodelcore:item/x\t\t\t\n" +
+                "A-1\t重复ID\tmodelcore:item/a-2\nupper\t大写\tmodelcore:item/Upper\nx\t列过多\tmodelcore:item/x\ta\t1\t2\t3\t4\n" +
                 "repeat\t恢复\tmodelcore:item/repeat\n", notes, 5, 6, 7, 8, 9, 10, 11);
             check(c.ids().equals(List.of("a-1", "B.2", "repeat")));
             check(c.get(1).itemModel().asString().equals("modelcore:b.2") && c.get(1).shortName().equals("一二三四五六七八…"));
@@ -64,6 +64,9 @@ public final class CatalogTest {
             check(c.ids().equals(List.of("walker", "plain", "many")) && c.get(2).clips().size() == WorldTag.CLIPS);
             check(c.outfitIds().equals(List.of("none", "cape", "hood")) && c.outfit(2).point() == 0xE33F
                 && c.outfit(1).glyph().equals("\uE300") && c.findOutfit("CAPE") == 1 && c.looks() == 3);
+
+            c = load(file, "timed\t计时\tmodelcore:item/timed\tidle,run\t1\t2.5,0.4\tloop,hold\n", notes);
+            check(c.get(0).motions().equals(List.of(new Catalog.Motion(2.5, "loop"), new Catalog.Motion(.4, "hold"))));
 
             var many = new StringBuilder();
             for (int i = 0; i < 500; ++i) many.append("m").append(i).append("\t模型\tmodelcore:item/m").append(i).append('\n');
