@@ -1,0 +1,89 @@
+subprojects {
+    apply plugin: 'java-library'
+    sourceSets.main.java.srcDirs = ['src']
+    sourceSets.test.java.srcDirs = ['test']
+    tasks.withType(JavaCompile).configureEach {
+        options.encoding = 'UTF-8'
+        options.release = project.name in ['modelcore-plugin','modelcore-api'] ? 25 : 21
+        options.compilerArgs += ['-proc:none']
+    }
+    tasks.withType(AbstractArchiveTask).configureEach {
+        preserveFileTimestamps = false
+        reproducibleFileOrder = true
+    }
+    tasks.named('test') { enabled = false } // The project's tests are standalone Java mains.
+}
+project(':modelcore-composer') {
+    processResources { from('src') { include 'adapters/**' } }
+    jar {
+        archiveFileName = 'ModelCore-Composer.jar'
+        manifest { attributes 'Main-Class':'lab.modelcore.composer.Main' }
+    }
+}
+project(':modelcore-compiler') { dependencies { api project(':modelcore-composer') } }
+project(':modelcore-pack') {
+    dependencies { api project(':modelcore-compiler') }
+    processResources {
+        from('../pack/shaders') { into 'modelcore/shaders' }
+        from('resources')
+    }
+}
+project(':modelcore-cli') {
+    dependencies { implementation project(':modelcore-pack') }
+    jar {
+        archiveFileName = 'ModelCore-CLI.jar'
+        manifest { attributes 'Main-Class':'lab.modelcore.cli.Main' }
+    }
+}
+def paper = { p ->
+    p.repositories { mavenCentral(); maven { url = 'https://repo.papermc.io/repository/maven-public/' } }
+    def local = p.findProperty('paperLibs')
+    if (local) return p.fileTree(dir:rootProject.file(local), include:'**/*.jar')
+    'io.papermc.paper:paper-api:26.3.build.175-stable'
+}
+project(':modelcore-api') {
+    sourceSets.main.java.srcDirs = ['../plugin/src']
+    sourceSets.main.java.include 'lab/modelcore/api/**'
+    dependencies {
+        api project(':modelcore-composer')
+        compileOnly paper(project)
+    }
+}
+project(':modelcore-plugin') {
+    sourceSets.main.java.exclude 'lab/modelcore/api/**'
+    sourceSets { stubs { java.srcDirs = ['stubs'] } }
+    dependencies {
+        implementation project(':modelcore-api')
+        implementation project(':modelcore-pack')
+        compileOnly paper(project)
+        testImplementation paper(project)
+        stubsCompileOnly paper(project)
+        compileOnly sourceSets.stubs.output
+    }
+    sourceSets.test.java.include '*Test.java'
+    sourceSets.test.java.exclude 'CraftEngine*'
+    processResources { from('src') { include '*.yml' } }
+    jar { archiveFileName = 'ModelCore.jar' }
+}
+[project(':modelcore-cli'), project(':modelcore-plugin')].each { target ->
+    target.jar {
+        dependsOn target.configurations.runtimeClasspath
+        from { target.configurations.runtimeClasspath.collect { target.zipTree(it) } }
+        exclude 'META-INF/MANIFEST.MF'
+        exclude 'META-INF/*.SF', 'META-INF/*.DSA', 'META-INF/*.RSA'
+    }
+}
+def checks = [composer:['ComposerTest'], compiler:['CompilerTest'], pack:['PackTest'],
+              plugin:['CatalogTest','WorldTagTest','PreviewTest','ExtensionApiTest','ConverterTest','CommandRouterTest']]
+checks.each { part, tests ->
+    def p = project(":modelcore-${part}")
+    tests.each { name ->
+        def runner = p.tasks.register("run${name}", JavaExec) {
+            dependsOn p.testClasses
+            workingDir = rootDir
+            classpath = p.sourceSets.test.runtimeClasspath
+            mainClass = 'lab.modelcore.' + (part == 'plugin' ? '' : part + '.') + name
+        }
+        p.tasks.named('check') { dependsOn runner }
+    }
+}

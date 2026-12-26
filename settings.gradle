@@ -1,0 +1,5 @@
+rootProject.name = 'ModelCore'
+['composer','compiler','pack','cli','api','plugin'].each { part ->
+    include "modelcore-${part}"
+    project(":modelcore-${part}").projectDir = file(part == 'pack' ? 'java-pack' : part)
+}
