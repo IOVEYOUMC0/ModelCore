@@ -48,6 +48,30 @@ final class ModelCoreServiceImpl implements ModelCoreService {
     @Override public int apiVersion() { return API_VERSION; }
     @Override public List<ModelInfo> models() { return current().models(); }
 
+    @Override public List<ModelInfo> modelsWith(String capability) {
+        Objects.requireNonNull(capability);
+        var s=current();
+        return s.models().stream().filter(m->{
+            var details=s.build().details().get(m.id());
+            return details!=null && details.capabilities().contains(capability);
+        }).toList();
+    }
+    @Override public Optional<NativeMotionInfo> nativeMotion(String id) {
+        var s=current();
+        int index=s.index(id);
+        if(index<0) return Optional.empty();
+        var rig=s.build().rigs().get(s.models().get(index).id());
+        return rig==null?Optional.empty():Optional.of(s.displays().nativeDisplays.info(rig));
+    }
+    @Override public NativeDisplay placeNative(Plugin owner,Location at,String id,DisplayAnimation animation,float scale) {
+        ExternalDisplays.requireMain();
+        var s=current();
+        var model=s.find(id);
+        var rig=s.build().rigs().get(model.id());
+        if(rig==null) throw new IllegalArgumentException("Model has no native_motion rig: "+model.id());
+        return s.displays().nativeDisplays.place(owner.getName(),owner,at,model,rig,animation,scale);
+    }
+
     @Override public Optional<ModelInfo> model(String id) {
         Snapshot s = current();
         int index = s.index(id);
@@ -85,8 +109,10 @@ final class ModelCoreServiceImpl implements ModelCoreService {
         Snapshot s = current();
         Catalog.Model model = s.find(modelId);
         ApiBridge.animation(model, animation);
+        int preview = s.sessions().catalog().find(model.id());
+        if (preview < 0) return false;
         if (!player.isOnline() || !player.hasPermission(ModelCorePermissions.PREVIEW) || !s.packs().ready(player)) return false;
-        s.sessions().show(player, new Target(View.DIALOG, s.index(modelId)).play(animation));
+        s.sessions().show(player, new Target(View.DIALOG, preview).play(animation));
         return true;
     }
 
@@ -101,6 +127,8 @@ final class ModelCoreServiceImpl implements ModelCoreService {
     }
 
     private AnimationPlaybackImpl session(Snapshot s, Catalog.Model model, DisplayAnimation animation, World world) {
+        if(s.build().rigs().containsKey(model.id()))
+            throw new IllegalArgumentException("Grouped Native motion requires placeNative: "+model.id());
         ApiBridge.animation(model, animation.animation());
         return new AnimationPlaybackImpl(model, s.models().get(s.index(model.id())), animation, world, () -> active == s);
     }

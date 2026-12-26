@@ -1,0 +1,254 @@
+{
+  "new-1-cold": {
+    "sampleWeight": 125131384,
+    "executionSamples": 77,
+    "animation": 523704,
+    "token": 25303112,
+    "largestGcHeapSample": 40482952,
+    "topAllocationFrames": {
+      "Token.read": 25303112,
+      "Unit.basic": 11539096,
+      "Preprocessor.expand": 8663768,
+      "Json.value": 5660880,
+      "Preprocessor.file": 4468592
+    },
+    "topExecutionFrames": {
+      "MotionTable.measure": 13,
+      "MotionTable.frame": 10,
+      "Token.read": 10,
+      "Preprocessor.expand": 3,
+      "Inputs.local": 2
+    }
+  },
+  "new-1-hit": {
+    "sampleWeight": 39196360,
+    "executionSamples": 10,
+    "largestGcHeapSample": 36853688,
+    "topAllocationFrames": {
+      "Json.value": 5645248,
+      "Data.num": 2382880,
+      "PackBuilder.build": 1662872,
+      "ModelReader.texture": 1267984,
+      "PackBuilder.archives": 1000560
+    },
+    "topExecutionFrames": {
+      "Inputs.hash": 4,
+      "ModelReader.texture": 1,
+      "Animation.key": 1,
+      "ModelReader.cube": 1,
+      "ModelCache.lambda$read$0": 1
+    },
+    "animation": 0,
+    "token": 0
+  },
+  "new-2-cold": {
+    "sampleWeight": 127696392,
+    "executionSamples": 99,
+    "animation": 4453488,
+    "token": 16252136,
+    "largestGcHeapSample": 44707608,
+    "topAllocationFrames": {
+      "PackBuilder.build": 29625472,
+      "Token.read": 16252136,
+      "Unit.basic": 8747248,
+      "Json.value": 6503960,
+      "Preprocessor.expand": 4564688
+    },
+    "topExecutionFrames": {
+      "MotionTable.frame": 18,
+      "MotionTable.measure": 14,
+      "Preprocessor.expand": 5,
+      "ModelReader.texture": 3,
+      "Animation.pose": 3
+    }
+  },
+  "new-2-hit": {
+    "executionSamples": 13,
+    "sampleWeight": 39248616,
+    "largestGcHeapSample": 36853688,
+    "topAllocationFrames": {
+      "Json.value": 7487848,
+      "PackBuilder.resource": 1218776,
+      "PackBuilder.build": 1139256,
+      "ModelReader.textureIndex": 1047568,
+      "Json.string": 1047400
+    },
+    "topExecutionFrames": {
+      "PackBuilder.requireResource": 2,
+      "Json.value": 1,
+      "ModelCache.prune": 1,
+      "Inputs.hash": 1,
+      "Json.string": 1
+    },
+    "animation": 0,
+    "token": 0
+  },
+  "new-3-cold": {
+    "sampleWeight": 121523160,
+    "executionSamples": 60,
+    "animation": 3524816,
+    "token": 22435840,
+    "largestGcHeapSample": 43668856,
+    "topAllocationFrames": {
+      "Token.read": 22435840,
+      "Preprocessor.expand": 11150504,
+      "Unit.basic": 11031712,
+      "Json.value": 5786680,
+      "Preprocessor.file": 5310280
+    },
+    "topExecutionFrames": {
+      "MotionTable.frame": 12,
+      "Token.read": 7,
+      "MotionTable.measure": 4,
+      "Preprocessor.command": 3,
+      "Preprocessor.expand": 3
+    }
+  },
+  "new-3-hit": {
+    "sampleWeight": 39231336,
+    "executionSamples": 11,
+    "largestGcHeapSample": 36853688,
+    "topAllocationFrames": {
+      "Json.value": 5824712,
+      "Json.string": 3055632,
+      "Data.num": 1899504,
+      "PackBuilder.resource": 1491776,
+      "ModelReader.visit": 1115376
+    },
+    "topExecutionFrames": {
+      "Animation.key": 2,
+      "Inputs.hash": 1,
+      "Json.value": 1,
+      "ModelReader.visit": 1,
+      "ModelReader.textureIndex": 1
+    },
+    "animation": 0,
+    "token": 0
+  },
+  "old-1-cold": {
+    "executionSamples": 77,
+    "sampleWeight": 117482976,
+    "animation": 8682872,
+    "token": 20476616,
+    "largestGcHeapSample": 44348648,
+    "topAllocationFrames": {
+      "Token.read": 20476616,
+      "Preprocessor.expand": 9175072,
+      "Animation.sample": 7667064,
+      "Unit.basic": 7281448,
+      "Json.value": 5422152
+    },
+    "topExecutionFrames": {
+      "MotionTable.frame": 19,
+      "Token.read": 7,
+      "Animation.sample": 6,
+      "Data.num": 3,
+      "Affine.dot": 3
+    }
+  },
+  "old-1-hit": {
+    "sampleWeight": 119787120,
+    "executionSamples": 70,
+    "token": 13442032,
+    "largestGcHeapSample": 40102584,
+    "topAllocationFrames": {
+      "Unit.parameters": 27867048,
+      "Token.read": 13442032,
+      "Unit.basic": 9855392,
+      "Preprocessor.expand": 5584136,
+      "Json.value": 5560712
+    },
+    "topExecutionFrames": {
+      "Token.read": 6,
+      "Preprocessor.expand": 4,
+      "Json.value": 3,
+      "Molang.atom": 3,
+      "Animation$Channel.hashCode": 3
+    },
+    "animation": 0
+  },
+  "old-2-cold": {
+    "sampleWeight": 133018600,
+    "executionSamples": 143,
+    "animation": 8499512,
+    "token": 25534728,
+    "largestGcHeapSample": 44198624,
+    "topAllocationFrames": {
+      "Token.read": 25534728,
+      "Unit.basic": 11225280,
+      "Preprocessor.expand": 9290448,
+      "Animation.sample": 8499512,
+      "Json.value": 5730736
+    },
+    "topExecutionFrames": {
+      "MotionTable.frame": 41,
+      "Token.read": 8,
+      "Geometry.corner": 6,
+      "Json.value": 5,
+      "Preprocessor.expand": 5
+    }
+  },
+  "old-2-hit": {
+    "executionSamples": 48,
+    "sampleWeight": 120249976,
+    "token": 18999368,
+    "largestGcHeapSample": 39773704,
+    "topAllocationFrames": {
+      "Token.read": 18999368,
+      "Preprocessor.expand": 9801952,
+      "Unit.basic": 9338696,
+      "Json.value": 6484424,
+      "Json.write": 6282872
+    },
+    "topExecutionFrames": {
+      "Token.read": 6,
+      "Animation.blockbench": 3,
+      "Preprocessor.expand": 3,
+      "ModelReader.texture": 2,
+      "Animation.key": 2
+    },
+    "animation": 0
+  },
+  "old-3-cold": {
+    "sampleWeight": 133405408,
+    "executionSamples": 80,
+    "animation": 7825880,
+    "token": 22476872,
+    "largestGcHeapSample": 44619640,
+    "topAllocationFrames": {
+      "Token.read": 22476872,
+      "Main.run": 16897376,
+      "PackBuilder.clipModes": 10236312,
+      "Preprocessor.expand": 9333720,
+      "Unit.basic": 8990960
+    },
+    "topExecutionFrames": {
+      "MotionTable.frame": 31,
+      "Token.read": 4,
+      "Json.value": 2,
+      "MotionTable.measure": 2,
+      "TrackEncoder.fit": 2
+    }
+  },
+  "old-3-hit": {
+    "sampleWeight": 112028352,
+    "executionSamples": 37,
+    "token": 21929168,
+    "largestGcHeapSample": 40234680,
+    "topAllocationFrames": {
+      "Token.read": 21929168,
+      "Unit.basic": 10199256,
+      "Preprocessor.expand": 8803888,
+      "Json.value": 5425784,
+      "Preprocessor.file": 4375552
+    },
+    "topExecutionFrames": {
+      "Preprocessor.expand": 6,
+      "Token.read": 4,
+      "Unit.parameters": 3,
+      "Wardrobe.compile": 2,
+      "PackBuilder.pack": 2
+    },
+    "animation": 0
+  }
+}

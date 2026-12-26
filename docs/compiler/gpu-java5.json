@@ -1,0 +1,1706 @@
+[
+  {
+    "frame": "courier|0",
+    "x": 306,
+    "y": 115,
+    "java": {
+      "primitive": 36,
+      "side": 4,
+      "depth": 170.58477783203125,
+      "uv": [
+        4,
+        0
+      ],
+      "fraction": [
+        3772,
+        2045
+      ],
+      "alpha": 255,
+      "tie": false
+    },
+    "python": {
+      "primitive": 23,
+      "side": 2,
+      "depth": 170.5953369140625,
+      "uv": [
+        9,
+        0
+      ],
+      "fraction": [
+        3573,
+        3629
+      ],
+      "alpha": 255,
+      "tie": true
+    },
+    "cause": "coplanar-candidate",
+    "bruteDepth": {
+      "java": 170.5847727630059,
+      "python": 170.5847727630059
+    }
+  },
+  {
+    "frame": "courier|0",
+    "x": 179,
+    "y": 126,
+    "java": {
+      "primitive": 31,
+      "side": 4,
+      "depth": 181.64166259765625,
+      "uv": [
+        2,
+        0
+      ],
+      "fraction": [
+        396,
+        4091
+      ],
+      "alpha": 255,
+      "tie": true
+    },
+    "python": {
+      "primitive": 37,
+      "side": 2,
+      "depth": 181.64276123046875,
+      "uv": [
+        10,
+        0
+      ],
+      "fraction": [
+        432,
+        3069
+      ],
+      "alpha": 255,
+      "tie": true
+    },
+    "cause": "coplanar-candidate",
+    "bruteDepth": {
+      "java": 181.64163256756896,
+      "python": 181.64163256756896
+    }
+  },
+  {
+    "frame": "courier|0",
+    "x": 195,
+    "y": 127,
+    "java": {
+      "primitive": 31,
+      "side": 4,
+      "depth": 179.392578125,
+      "uv": [
+        2,
+        0
+      ],
+      "fraction": [
+        1355,
+        4093
+      ],
+      "alpha": 255,
+      "tie": true
+    },
+    "python": {
+      "primitive": 37,
+      "side": 2,
+      "depth": 179.38409423828125,
+      "uv": [
+        10,
+        0
+      ],
+      "fraction": [
+        1479,
+        3078
+      ],
+      "alpha": 255,
+      "tie": false
+    },
+    "cause": "coplanar-candidate",
+    "bruteDepth": {
+      "java": 179.3840916055332,
+      "python": 179.3840916055332
+    }
+  },
+  {
+    "frame": "courier|0",
+    "x": 197,
+    "y": 138,
+    "java": {
+      "primitive": 33,
+      "side": 4,
+      "depth": 177.0152587890625,
+      "uv": [
+        8,
+        0
+      ],
+      "fraction": [
+        1816,
+        682
+      ],
+      "alpha": 255,
+      "tie": true
+    },
+    "python": {
+      "primitive": 44,
+      "side": 2,
+      "depth": 177.0084228515625,
+      "uv": [
+        5,
+        0
+      ],
+      "fraction": [
+        1015,
+        12
+      ],
+      "alpha": 255,
+      "tie": false
+    },
+    "cause": "coplanar-candidate",
+    "bruteDepth": {
+      "java": 177.008425030766,
+      "python": 177.008425030766
+    }
+  },
+  {
+    "frame": "courier|0.58",
+    "x": 241,
+    "y": 89,
+    "java": {
+      "primitive": 28,
+      "side": 0,
+      "depth": 208.95428466796875,
+      "uv": [
+        1,
+        0
+      ],
+      "fraction": [
+        2185,
+        1707
+      ],
+      "alpha": 255,
+      "tie": true
+    },
+    "python": {
+      "primitive": 28,
+      "side": 2,
+      "depth": 208.94256591796875,
+      "uv": [
+        10,
+        0
+      ],
+      "fraction": [
+        357,
+        1509
+      ],
+      "alpha": 255,
+      "tie": true
+    },
+    "cause": "coplanar-candidate",
+    "bruteDepth": {
+      "java": 208.94257598978845,
+      "python": 208.94257598978845
+    }
+  },
+  {
+    "frame": "courier|0.58",
+    "x": 225,
+    "y": 104,
+    "java": {
+      "primitive": 36,
+      "side": 4,
+      "depth": 184.0281982421875,
+      "uv": [
+        4,
+        0
+      ],
+      "fraction": [
+        1531,
+        2045
+      ],
+      "alpha": 255,
+      "tie": false
+    },
+    "python": {
+      "primitive": 23,
+      "side": 2,
+      "depth": 184.03961181640625,
+      "uv": [
+        9,
+        0
+      ],
+      "fraction": [
+        1590,
+        3629
+      ],
+      "alpha": 255,
+      "tie": true
+    },
+    "cause": "coplanar-candidate",
+    "bruteDepth": {
+      "java": 184.02823304445434,
+      "python": 184.02823304445434
+    }
+  },
+  {
+    "frame": "courier|0.58",
+    "x": 185,
+    "y": 130,
+    "java": {
+      "primitive": 33,
+      "side": 4,
+      "depth": 183.68829345703125,
+      "uv": [
+        8,
+        0
+      ],
+      "fraction": [
+        1999,
+        683
+      ],
+      "alpha": 255,
+      "tie": true
+    },
+    "python": {
+      "primitive": 44,
+      "side": 2,
+      "depth": 183.67657470703125,
+      "uv": [
+        5,
+        0
+      ],
+      "fraction": [
+        1430,
+        17
+      ],
+      "alpha": 255,
+      "tie": false
+    },
+    "cause": "coplanar-candidate",
+    "bruteDepth": {
+      "java": 183.67658902591154,
+      "python": 183.67658902591154
+    }
+  },
+  {
+    "frame": "courier|0.58",
+    "x": 280,
+    "y": 130,
+    "java": {
+      "primitive": 43,
+      "side": 0,
+      "depth": 161.20489501953125,
+      "uv": [
+        2,
+        0
+      ],
+      "fraction": [
+        910,
+        4091
+      ],
+      "alpha": 255,
+      "tie": true
+    },
+    "python": {
+      "primitive": 39,
+      "side": 2,
+      "depth": 161.20648193359375,
+      "uv": [
+        10,
+        0
+      ],
+      "fraction": [
+        4095,
+        2160
+      ],
+      "alpha": 255,
+      "tie": true
+    },
+    "cause": "coplanar-candidate",
+    "bruteDepth": {
+      "java": 161.20488468363664,
+      "python": 161.20488468363664
+    }
+  },
+  {
+    "frame": "courier|0.58",
+    "x": 159,
+    "y": 155,
+    "java": null,
+    "python": {
+      "primitive": 49,
+      "side": 4,
+      "depth": 235.78271484375,
+      "uv": [
+        3,
+        0
+      ],
+      "fraction": [
+        3,
+        2503
+      ],
+      "alpha": 255,
+      "tie": false
+    },
+    "cause": "coverage",
+    "bruteDepth": {
+      "java": null,
+      "python": 235.78270015715742
+    }
+  },
+  {
+    "frame": "courier|0.58",
+    "x": 154,
+    "y": 163,
+    "java": null,
+    "python": {
+      "primitive": 48,
+      "side": 4,
+      "depth": 238.2066650390625,
+      "uv": [
+        11,
+        0
+      ],
+      "fraction": [
+        0,
+        2428
+      ],
+      "alpha": 255,
+      "tie": false
+    },
+    "cause": "coverage",
+    "bruteDepth": {
+      "java": null,
+      "python": 238.2067009524453
+    }
+  },
+  {
+    "frame": "courier|0.58",
+    "x": 361,
+    "y": 190,
+    "java": {
+      "primitive": 60,
+      "side": 4,
+      "depth": 180.7607421875,
+      "uv": [
+        11,
+        0
+      ],
+      "fraction": [
+        3,
+        1225
+      ],
+      "alpha": 255,
+      "tie": false
+    },
+    "python": {
+      "primitive": 59,
+      "side": 4,
+      "depth": 180.7607421875,
+      "uv": [
+        3,
+        0
+      ],
+      "fraction": [
+        4094,
+        775
+      ],
+      "alpha": 255,
+      "tie": false
+    },
+    "cause": "uv-cell",
+    "bruteDepth": {
+      "java": 180.7607130417664,
+      "python": 180.7607130417664
+    }
+  },
+  {
+    "frame": "courier|0.58",
+    "x": 418,
+    "y": 191,
+    "java": null,
+    "python": {
+      "primitive": 63,
+      "side": 0,
+      "depth": 175.23333740234375,
+      "uv": [
+        11,
+        0
+      ],
+      "fraction": [
+        4095,
+        2497
+      ],
+      "alpha": 255,
+      "tie": false
+    },
+    "cause": "coverage",
+    "bruteDepth": {
+      "java": null,
+      "python": 175.2333369258692
+    }
+  },
+  {
+    "frame": "courier|0.58",
+    "x": 368,
+    "y": 203,
+    "java": {
+      "primitive": 60,
+      "side": 4,
+      "depth": 180.2730712890625,
+      "uv": [
+        11,
+        0
+      ],
+      "fraction": [
+        3,
+        3040
+      ],
+      "alpha": 255,
+      "tie": false
+    },
+    "python": {
+      "primitive": 59,
+      "side": 4,
+      "depth": 180.2730712890625,
+      "uv": [
+        3,
+        0
+      ],
+      "fraction": [
+        4093,
+        2227
+      ],
+      "alpha": 255,
+      "tie": false
+    },
+    "cause": "uv-cell",
+    "bruteDepth": {
+      "java": 180.27306524336893,
+      "python": 180.27306524336893
+    }
+  },
+  {
+    "frame": "courier|0.58",
+    "x": 388,
+    "y": 212,
+    "java": {
+      "primitive": 58,
+      "side": 0,
+      "depth": 184.860595703125,
+      "uv": [
+        10,
+        0
+      ],
+      "fraction": [
+        3468,
+        3480
+      ],
+      "alpha": 255,
+      "tie": true
+    },
+    "python": {
+      "primitive": 61,
+      "side": 3,
+      "depth": 184.8314208984375,
+      "uv": [
+        11,
+        0
+      ],
+      "fraction": [
+        5,
+        3456
+      ],
+      "alpha": 255,
+      "tie": false
+    },
+    "cause": "coplanar-candidate",
+    "bruteDepth": {
+      "java": 184.84585810509088,
+      "python": 184.83146946612248
+    }
+  },
+  {
+    "frame": "courier|0.58",
+    "x": 375,
+    "y": 216,
+    "java": {
+      "primitive": 58,
+      "side": 0,
+      "depth": 179.79241943359375,
+      "uv": [
+        10,
+        0
+      ],
+      "fraction": [
+        3,
+        3680
+      ],
+      "alpha": 255,
+      "tie": false
+    },
+    "python": {
+      "primitive": 59,
+      "side": 4,
+      "depth": 179.785400390625,
+      "uv": [
+        3,
+        0
+      ],
+      "fraction": [
+        4092,
+        3680
+      ],
+      "alpha": 255,
+      "tie": false
+    },
+    "cause": "surface-change",
+    "bruteDepth": {
+      "java": 179.7923985956268,
+      "python": 179.78539656785017
+    }
+  },
+  {
+    "frame": "courier|0.58",
+    "x": 394,
+    "y": 218,
+    "java": null,
+    "python": {
+      "primitive": 58,
+      "side": 0,
+      "depth": 185.51214599609375,
+      "uv": [
+        11,
+        0
+      ],
+      "fraction": [
+        4091,
+        2553
+      ],
+      "alpha": 255,
+      "tie": false
+    },
+    "cause": "coverage",
+    "bruteDepth": {
+      "java": null,
+      "python": 185.5121612319995
+    }
+  },
+  {
+    "frame": "courier|0.58",
+    "x": 216,
+    "y": 244,
+    "java": {
+      "primitive": 6,
+      "side": 2,
+      "depth": 209.040771484375,
+      "uv": [
+        4,
+        0
+      ],
+      "fraction": [
+        1159,
+        3079
+      ],
+      "alpha": 255,
+      "tie": false
+    },
+    "python": {
+      "primitive": 0,
+      "side": 4,
+      "depth": 209.05352783203125,
+      "uv": [
+        9,
+        0
+      ],
+      "fraction": [
+        1410,
+        683
+      ],
+      "alpha": 255,
+      "tie": true
+    },
+    "cause": "coplanar-candidate",
+    "bruteDepth": {
+      "java": 209.0407961651093,
+      "python": 209.0407961651093
+    }
+  },
+  {
+    "frame": "courier|1.73",
+    "x": 212,
+    "y": 109,
+    "java": {
+      "primitive": 30,
+      "side": 0,
+      "depth": 195.302490234375,
+      "uv": [
+        1,
+        0
+      ],
+      "fraction": [
+        195,
+        683
+      ],
+      "alpha": 255,
+      "tie": false
+    },
+    "python": {
+      "primitive": 23,
+      "side": 2,
+      "depth": 195.31390380859375,
+      "uv": [
+        9,
+        0
+      ],
+      "fraction": [
+        1495,
+        3825
+      ],
+      "alpha": 255,
+      "tie": true
+    },
+    "cause": "coplanar-candidate",
+    "bruteDepth": {
+      "java": 195.30252116264006,
+      "python": 195.30252116264006
+    }
+  },
+  {
+    "frame": "courier|1.73",
+    "x": 232,
+    "y": 113,
+    "java": {
+      "primitive": 36,
+      "side": 4,
+      "depth": 178.21575927734375,
+      "uv": [
+        4,
+        0
+      ],
+      "fraction": [
+        3027,
+        209
+      ],
+      "alpha": 255,
+      "tie": true
+    },
+    "python": {
+      "primitive": 27,
+      "side": 0,
+      "depth": 178.21759033203125,
+      "uv": [
+        6,
+        0
+      ],
+      "fraction": [
+        410,
+        71
+      ],
+      "alpha": 255,
+      "tie": true
+    },
+    "cause": "coplanar-candidate",
+    "bruteDepth": {
+      "java": 178.2157534360518,
+      "python": 178.2157534360518
+    }
+  },
+  {
+    "frame": "courier|1.73",
+    "x": 232,
+    "y": 114,
+    "java": {
+      "primitive": 36,
+      "side": 4,
+      "depth": 178.336181640625,
+      "uv": [
+        4,
+        0
+      ],
+      "fraction": [
+        3027,
+        751
+      ],
+      "alpha": 255,
+      "tie": true
+    },
+    "python": {
+      "primitive": 27,
+      "side": 0,
+      "depth": 178.33795166015625,
+      "uv": [
+        6,
+        0
+      ],
+      "fraction": [
+        410,
+        252
+      ],
+      "alpha": 255,
+      "tie": true
+    },
+    "cause": "coplanar-candidate",
+    "bruteDepth": {
+      "java": 178.33615450090596,
+      "python": 178.33615450090596
+    }
+  },
+  {
+    "frame": "courier|1.73",
+    "x": 232,
+    "y": 115,
+    "java": {
+      "primitive": 36,
+      "side": 4,
+      "depth": 178.45654296875,
+      "uv": [
+        4,
+        0
+      ],
+      "fraction": [
+        3027,
+        1294
+      ],
+      "alpha": 255,
+      "tie": true
+    },
+    "python": {
+      "primitive": 27,
+      "side": 0,
+      "depth": 178.4583740234375,
+      "uv": [
+        6,
+        0
+      ],
+      "fraction": [
+        410,
+        432
+      ],
+      "alpha": 255,
+      "tie": true
+    },
+    "cause": "coplanar-candidate",
+    "bruteDepth": {
+      "java": 178.4565234245255,
+      "python": 178.4565234245255
+    }
+  },
+  {
+    "frame": "courier|1.73",
+    "x": 232,
+    "y": 116,
+    "java": {
+      "primitive": 36,
+      "side": 4,
+      "depth": 178.576904296875,
+      "uv": [
+        4,
+        0
+      ],
+      "fraction": [
+        3027,
+        1836
+      ],
+      "alpha": 255,
+      "tie": true
+    },
+    "python": {
+      "primitive": 27,
+      "side": 0,
+      "depth": 178.5787353515625,
+      "uv": [
+        6,
+        0
+      ],
+      "fraction": [
+        410,
+        613
+      ],
+      "alpha": 255,
+      "tie": true
+    },
+    "cause": "coplanar-candidate",
+    "bruteDepth": {
+      "java": 178.5769244893797,
+      "python": 178.5769244893797
+    }
+  },
+  {
+    "frame": "courier|1.73",
+    "x": 208,
+    "y": 138,
+    "java": {
+      "primitive": 44,
+      "side": 4,
+      "depth": 174.71307373046875,
+      "uv": [
+        4,
+        0
+      ],
+      "fraction": [
+        2461,
+        373
+      ],
+      "alpha": 255,
+      "tie": true
+    },
+    "python": {
+      "primitive": 38,
+      "side": 2,
+      "depth": 174.717041015625,
+      "uv": [
+        1,
+        0
+      ],
+      "fraction": [
+        2552,
+        2047
+      ],
+      "alpha": 255,
+      "tie": true
+    },
+    "cause": "coplanar-candidate",
+    "bruteDepth": {
+      "java": 174.71306597057458,
+      "python": 174.71306597057458
+    }
+  },
+  {
+    "frame": "courier|1.73",
+    "x": 300,
+    "y": 180,
+    "java": {
+      "primitive": 17,
+      "side": 0,
+      "depth": 173.7939453125,
+      "uv": [
+        1,
+        0
+      ],
+      "fraction": [
+        2167,
+        3290
+      ],
+      "alpha": 255,
+      "tie": false
+    },
+    "python": {
+      "primitive": 66,
+      "side": 4,
+      "depth": 164.32257080078125,
+      "uv": [
+        9,
+        0
+      ],
+      "fraction": [
+        2332,
+        1
+      ],
+      "alpha": 255,
+      "tie": false
+    },
+    "cause": "surface-change",
+    "bruteDepth": {
+      "java": 173.79394449939133,
+      "python": 164.3225440691167
+    }
+  },
+  {
+    "frame": "courier|1.73",
+    "x": 323,
+    "y": 183,
+    "java": {
+      "primitive": 66,
+      "side": 3,
+      "depth": 155.550537109375,
+      "uv": [
+        4,
+        0
+      ],
+      "fraction": [
+        8,
+        1710
+      ],
+      "alpha": 255,
+      "tie": false
+    },
+    "python": {
+      "primitive": 62,
+      "side": 0,
+      "depth": 156.65142822265625,
+      "uv": [
+        3,
+        0
+      ],
+      "fraction": [
+        1161,
+        231
+      ],
+      "alpha": 255,
+      "tie": false
+    },
+    "cause": "surface-change",
+    "bruteDepth": {
+      "java": 155.5505740482028,
+      "python": 156.65141287292386
+    }
+  },
+  {
+    "frame": "courier|1.73",
+    "x": 290,
+    "y": 202,
+    "java": {
+      "primitive": 61,
+      "side": 0,
+      "depth": 175.95123291015625,
+      "uv": [
+        4,
+        0
+      ],
+      "fraction": [
+        0,
+        1720
+      ],
+      "alpha": 255,
+      "tie": false
+    },
+    "python": {
+      "primitive": 64,
+      "side": 4,
+      "depth": 175.951171875,
+      "uv": [
+        10,
+        0
+      ],
+      "fraction": [
+        4094,
+        1720
+      ],
+      "alpha": 255,
+      "tie": false
+    },
+    "cause": "surface-change",
+    "bruteDepth": {
+      "java": 175.95122714739935,
+      "python": 175.95117846903892
+    }
+  },
+  {
+    "frame": "courier|1.73",
+    "x": 340,
+    "y": 221,
+    "java": {
+      "primitive": 63,
+      "side": 0,
+      "depth": 159.759765625,
+      "uv": [
+        2,
+        0
+      ],
+      "fraction": [
+        3689,
+        4090
+      ],
+      "alpha": 255,
+      "tie": false
+    },
+    "python": {
+      "primitive": 61,
+      "side": 3,
+      "depth": 159.7542724609375,
+      "uv": [
+        11,
+        0
+      ],
+      "fraction": [
+        4094,
+        3688
+      ],
+      "alpha": 255,
+      "tie": false
+    },
+    "cause": "surface-change",
+    "bruteDepth": {
+      "java": 159.75978567719824,
+      "python": 159.75427609914288
+    }
+  },
+  {
+    "frame": "courier|1.73",
+    "x": 289,
+    "y": 223,
+    "java": {
+      "primitive": 3,
+      "side": 0,
+      "depth": 184.4669189453125,
+      "uv": [
+        0,
+        0
+      ],
+      "fraction": [
+        1939,
+        2256
+      ],
+      "alpha": 255,
+      "tie": false
+    },
+    "python": {
+      "primitive": 64,
+      "side": 3,
+      "depth": 182.9937744140625,
+      "uv": [
+        10,
+        0
+      ],
+      "fraction": [
+        3,
+        256
+      ],
+      "alpha": 255,
+      "tie": false
+    },
+    "cause": "surface-change",
+    "bruteDepth": {
+      "java": 184.46689422051202,
+      "python": 182.99375915752586
+    }
+  },
+  {
+    "frame": "courier|1.73",
+    "x": 247,
+    "y": 261,
+    "java": {
+      "primitive": 7,
+      "side": 2,
+      "depth": 193.21063232421875,
+      "uv": [
+        4,
+        0
+      ],
+      "fraction": [
+        3610,
+        3067
+      ],
+      "alpha": 255,
+      "tie": true
+    },
+    "python": {
+      "primitive": 3,
+      "side": 4,
+      "depth": 193.2022705078125,
+      "uv": [
+        9,
+        0
+      ],
+      "fraction": [
+        3166,
+        680
+      ],
+      "alpha": 255,
+      "tie": true
+    },
+    "cause": "coplanar-candidate",
+    "bruteDepth": {
+      "java": 193.202279039527,
+      "python": 193.202279039527
+    }
+  },
+  {
+    "frame": "manta|0.58",
+    "x": 270,
+    "y": 165,
+    "java": {
+      "primitive": 7,
+      "side": 0,
+      "depth": 196.1124267578125,
+      "uv": [
+        58,
+        6
+      ],
+      "fraction": [
+        2094,
+        2593
+      ],
+      "alpha": 255,
+      "tie": true
+    },
+    "python": {
+      "primitive": 7,
+      "side": 2,
+      "depth": 196.10870361328125,
+      "uv": [
+        8,
+        3
+      ],
+      "fraction": [
+        3803,
+        943
+      ],
+      "alpha": 255,
+      "tie": true
+    },
+    "cause": "coplanar-candidate",
+    "bruteDepth": {
+      "java": 196.10871768711587,
+      "python": 196.10871768711587
+    }
+  },
+  {
+    "frame": "manta|0.58",
+    "x": 261,
+    "y": 170,
+    "java": {
+      "primitive": 7,
+      "side": 0,
+      "depth": 193.4005126953125,
+      "uv": [
+        54,
+        4
+      ],
+      "fraction": [
+        2182,
+        495
+      ],
+      "alpha": 255,
+      "tie": true
+    },
+    "python": {
+      "primitive": 7,
+      "side": 2,
+      "depth": 193.4036865234375,
+      "uv": [
+        8,
+        5
+      ],
+      "fraction": [
+        3795,
+        1899
+      ],
+      "alpha": 255,
+      "tie": true
+    },
+    "cause": "coplanar-candidate",
+    "bruteDepth": {
+      "java": 193.40050693764155,
+      "python": 193.40050693764155
+    }
+  },
+  {
+    "frame": "manta|1.73",
+    "x": 262,
+    "y": 173,
+    "java": {
+      "primitive": 7,
+      "side": 0,
+      "depth": 197.9056396484375,
+      "uv": [
+        56,
+        5
+      ],
+      "fraction": [
+        3859,
+        2615
+      ],
+      "alpha": 255,
+      "tie": false
+    },
+    "python": {
+      "primitive": 7,
+      "side": 2,
+      "depth": 197.910400390625,
+      "uv": [
+        8,
+        4
+      ],
+      "fraction": [
+        3790,
+        455
+      ],
+      "alpha": 255,
+      "tie": true
+    },
+    "cause": "coplanar-candidate",
+    "bruteDepth": {
+      "java": 197.90558440710353,
+      "python": 197.90558440710353
+    }
+  },
+  {
+    "frame": "lantern|0",
+    "x": 255,
+    "y": 116,
+    "java": {
+      "primitive": 25,
+      "side": 1,
+      "depth": 189.40374755859375,
+      "uv": [
+        40,
+        20
+      ],
+      "fraction": [
+        367,
+        3362
+      ],
+      "alpha": 255,
+      "tie": true
+    },
+    "python": {
+      "primitive": 32,
+      "side": 2,
+      "depth": 189.40118408203125,
+      "uv": [
+        11,
+        48
+      ],
+      "fraction": [
+        2268,
+        3939
+      ],
+      "alpha": 255,
+      "tie": true
+    },
+    "cause": "coplanar-candidate",
+    "bruteDepth": {
+      "java": 189.40118659272704,
+      "python": 189.40118659272704
+    }
+  },
+  {
+    "frame": "lantern|0",
+    "x": 272,
+    "y": 116,
+    "java": {
+      "primitive": 25,
+      "side": 4,
+      "depth": 187.39215087890625,
+      "uv": [
+        36,
+        20
+      ],
+      "fraction": [
+        2270,
+        3378
+      ],
+      "alpha": 255,
+      "tie": true
+    },
+    "python": {
+      "primitive": 32,
+      "side": 2,
+      "depth": 187.3828125,
+      "uv": [
+        16,
+        48
+      ],
+      "fraction": [
+        4059,
+        1745
+      ],
+      "alpha": 255,
+      "tie": false
+    },
+    "cause": "coplanar-candidate",
+    "bruteDepth": {
+      "java": 187.3828473344401,
+      "python": 187.3828473344401
+    }
+  },
+  {
+    "frame": "lantern|0",
+    "x": 379,
+    "y": 122,
+    "java": {
+      "primitive": 23,
+      "side": 4,
+      "depth": 207.41546630859375,
+      "uv": [
+        40,
+        15
+      ],
+      "fraction": [
+        307,
+        485
+      ],
+      "alpha": 255,
+      "tie": true
+    },
+    "python": {
+      "primitive": 27,
+      "side": 0,
+      "depth": 207.41009521484375,
+      "uv": [
+        61,
+        4
+      ],
+      "fraction": [
+        975,
+        2494
+      ],
+      "alpha": 255,
+      "tie": true
+    },
+    "cause": "coplanar-candidate",
+    "bruteDepth": {
+      "java": 207.41009291593505,
+      "python": 207.41009291593505
+    }
+  },
+  {
+    "frame": "lantern|0",
+    "x": 313,
+    "y": 219,
+    "java": {
+      "primitive": 18,
+      "side": 1,
+      "depth": 171.505615234375,
+      "uv": [
+        31,
+        19
+      ],
+      "fraction": [
+        1183,
+        3745
+      ],
+      "alpha": 255,
+      "tie": true
+    },
+    "python": {
+      "primitive": 21,
+      "side": 4,
+      "depth": 171.5062255859375,
+      "uv": [
+        25,
+        19
+      ],
+      "fraction": [
+        2076,
+        3373
+      ],
+      "alpha": 255,
+      "tie": true
+    },
+    "cause": "coplanar-candidate",
+    "bruteDepth": {
+      "java": 171.5055765663221,
+      "python": 171.5055765663221
+    }
+  },
+  {
+    "frame": "lantern|0.58",
+    "x": 236,
+    "y": 108,
+    "java": {
+      "primitive": 0,
+      "side": 0,
+      "depth": 204.13739013671875,
+      "uv": [
+        51,
+        49
+      ],
+      "fraction": [
+        1939,
+        2232
+      ],
+      "alpha": 255,
+      "tie": true
+    },
+    "python": {
+      "primitive": 0,
+      "side": 0,
+      "depth": 204.140625,
+      "uv": [
+        37,
+        16
+      ],
+      "fraction": [
+        1289,
+        4084
+      ],
+      "alpha": 255,
+      "tie": true
+    },
+    "cause": "coplanar-candidate",
+    "bruteDepth": {
+      "java": 204.13738670345091,
+      "python": 204.13738670345091
+    }
+  },
+  {
+    "frame": "lantern|0.58",
+    "x": 254,
+    "y": 116,
+    "java": {
+      "primitive": 25,
+      "side": 4,
+      "depth": 186.7479248046875,
+      "uv": [
+        33,
+        20
+      ],
+      "fraction": [
+        4,
+        3370
+      ],
+      "alpha": 255,
+      "tie": true
+    },
+    "python": {
+      "primitive": 32,
+      "side": 2,
+      "depth": 186.7418212890625,
+      "uv": [
+        14,
+        51
+      ],
+      "fraction": [
+        12,
+        1682
+      ],
+      "alpha": 255,
+      "tie": false
+    },
+    "cause": "coplanar-candidate",
+    "bruteDepth": {
+      "java": 186.7418294227988,
+      "python": 186.7418294227988
+    }
+  },
+  {
+    "frame": "lantern|0.58",
+    "x": 215,
+    "y": 121,
+    "java": {
+      "primitive": 21,
+      "side": 2,
+      "depth": 189.48077392578125,
+      "uv": [
+        32,
+        43
+      ],
+      "fraction": [
+        2438,
+        1823
+      ],
+      "alpha": 255,
+      "tie": true
+    },
+    "python": {
+      "primitive": 32,
+      "side": 4,
+      "depth": 189.4659423828125,
+      "uv": [
+        3,
+        28
+      ],
+      "fraction": [
+        1630,
+        2442
+      ],
+      "alpha": 255,
+      "tie": false
+    },
+    "cause": "coplanar-candidate",
+    "bruteDepth": {
+      "java": 189.4659717851007,
+      "python": 189.4659717851007
+    }
+  },
+  {
+    "frame": "lantern|0.58",
+    "x": 290,
+    "y": 130,
+    "java": {
+      "primitive": 21,
+      "side": 0,
+      "depth": 169.74237060546875,
+      "uv": [
+        35,
+        2
+      ],
+      "fraction": [
+        1843,
+        3739
+      ],
+      "alpha": 255,
+      "tie": true
+    },
+    "python": {
+      "primitive": 30,
+      "side": 2,
+      "depth": 169.740966796875,
+      "uv": [
+        26,
+        53
+      ],
+      "fraction": [
+        2985,
+        71
+      ],
+      "alpha": 255,
+      "tie": true
+    },
+    "cause": "coplanar-candidate",
+    "bruteDepth": {
+      "java": 169.7409336552104,
+      "python": 169.7409336552104
+    }
+  },
+  {
+    "frame": "lantern|0.58",
+    "x": 361,
+    "y": 218,
+    "java": {
+      "primitive": 10,
+      "side": 4,
+      "depth": 206.671875,
+      "uv": [
+        26,
+        22
+      ],
+      "fraction": [
+        2321,
+        191
+      ],
+      "alpha": 255,
+      "tie": false
+    },
+    "python": {
+      "primitive": 12,
+      "side": 2,
+      "depth": 206.68011474609375,
+      "uv": [
+        49,
+        26
+      ],
+      "fraction": [
+        1104,
+        1720
+      ],
+      "alpha": 255,
+      "tie": true
+    },
+    "cause": "coplanar-candidate",
+    "bruteDepth": {
+      "java": 206.67186163359293,
+      "python": 206.67186163359293
+    }
+  },
+  {
+    "frame": "lantern|0.58",
+    "x": 286,
+    "y": 229,
+    "java": {
+      "primitive": 18,
+      "side": 4,
+      "depth": 169.5615234375,
+      "uv": [
+        32,
+        22
+      ],
+      "fraction": [
+        3725,
+        663
+      ],
+      "alpha": 255,
+      "tie": false
+    },
+    "python": {
+      "primitive": 12,
+      "side": 2,
+      "depth": 169.5726318359375,
+      "uv": [
+        49,
+        45
+      ],
+      "fraction": [
+        3505,
+        869
+      ],
+      "alpha": 255,
+      "tie": true
+    },
+    "cause": "coplanar-candidate",
+    "bruteDepth": {
+      "java": 169.5615345847618,
+      "python": 169.5615345847618
+    }
+  },
+  {
+    "frame": "lantern|1.73",
+    "x": 352,
+    "y": 234,
+    "java": {
+      "primitive": 12,
+      "side": 4,
+      "depth": 183.4161376953125,
+      "uv": [
+        39,
+        18
+      ],
+      "fraction": [
+        3843,
+        974
+      ],
+      "alpha": 255,
+      "tie": true
+    },
+    "python": {
+      "primitive": 11,
+      "side": 0,
+      "depth": 183.413818359375,
+      "uv": [
+        26,
+        28
+      ],
+      "fraction": [
+        1811,
+        2687
+      ],
+      "alpha": 255,
+      "tie": true
+    },
+    "cause": "coplanar-candidate",
+    "bruteDepth": {
+      "java": 183.41383746264788,
+      "python": 183.41383746264788
+    }
+  },
+  {
+    "frame": "lantern|1.73",
+    "x": 266,
+    "y": 255,
+    "java": {
+      "primitive": 34,
+      "side": 2,
+      "depth": 205.6121826171875,
+      "uv": [
+        49,
+        21
+      ],
+      "fraction": [
+        1634,
+        2804
+      ],
+      "alpha": 255,
+      "tie": true
+    },
+    "python": {
+      "primitive": 36,
+      "side": 4,
+      "depth": 205.6185302734375,
+      "uv": [
+        40,
+        19
+      ],
+      "fraction": [
+        66,
+        1422
+      ],
+      "alpha": 255,
+      "tie": true
+    },
+    "cause": "coplanar-candidate",
+    "bruteDepth": {
+      "java": 205.61215352122613,
+      "python": 205.61215352122613
+    }
+  }
+]

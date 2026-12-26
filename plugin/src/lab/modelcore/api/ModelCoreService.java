@@ -23,6 +23,34 @@ public interface ModelCoreService {
     /** Thread-safe. Empty for legacy catalogs without a validated report. */
     default Optional<ModelDetails> details(String id) { return Optional.empty(); }
 
+    /** Immutable update estimate for one grouped Native display. Zero ticks means suspended. */
+    record NativeMotionInfo(int entities,int movingEntities,int nearTicks,int farTicks,double distance) {
+        public NativeMotionInfo {
+            if(entities<=0 || movingEntities<0 || movingEntities>entities || nearTicks<=0 ||
+                farTicks<nearTicks || !(distance>0) || !Double.isFinite(distance))
+                throw new IllegalArgumentException("invalid Native display budget");
+        }
+        public int interval(double blocks) {
+            if(!Double.isFinite(blocks) || blocks<0) throw new IllegalArgumentException("invalid distance");
+            return blocks>distance?0:blocks>distance/2?farTicks:nearTicks;
+        }
+        public double updatesPerSecond(double blocks) {
+            int ticks=interval(blocks);
+            return ticks==0?0:20.0*movingEntities/ticks;
+        }
+    }
+    /** Thread-safe. Only present for a validated, explicitly compiled Native motion rig. */
+    default Optional<NativeMotionInfo> nativeMotion(String id) { return Optional.empty(); }
+    /** Find candidates such as "vanilla_world", "native_motion", "gui" or "animated" in the active catalog. */
+    default List<ModelInfo> modelsWith(String capability) {
+        return models().stream().filter(m->details(m.id()).map(d->d.capabilities().contains(capability))
+            .orElse(false)).toList();
+    }
+    /** Primary thread. The group counts against the owner's display quota by physical entity. */
+    default NativeDisplay placeNative(Plugin owner,Location at,String id,DisplayAnimation animation,float scale) {
+        throw new UnsupportedOperationException("Native motion unavailable");
+    }
+
     /** Thread-safe. Both values come from one successful transaction. */
     record ShaderModule(String resourceVersion, lab.modelcore.composer.Module module) {}
     default Optional<ShaderModule> shaderModule() { return Optional.empty(); }
@@ -45,8 +73,8 @@ public interface ModelCoreService {
     /**
      * Opens ModelCore's single-model dialog for an online player at the selected animation.
      *
-     * @return false when the player is offline, the server cannot accept the dialog, or lacks
-     *         {@code modelcore.preview}
+     * @return false for world-only models, or when the player is offline, lacks
+     *         {@code modelcore.preview}, or has not loaded the managed pack
      */
     boolean openPreview(Player player, String modelId, int animation);
 

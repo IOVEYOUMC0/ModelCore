@@ -9,7 +9,7 @@ import org.bukkit.command.CommandSender;
 final class ModelCoreCommand {
     private static final List<String> ROOT = List.of(
         "menu", "grid", "chest", "dialog", "camera", "player", "wardrobe", "world",
-        "list", "stop", "reload", "convert", "help");
+        "list", "info", "stop", "reload", "convert", "help");
     private static final List<String> HELP = List.of("preview", "world", "admin");
     private final PreviewCommand preview;
     private final WorldCommand world;
@@ -37,7 +37,7 @@ final class ModelCoreCommand {
             if (sender.hasPermission(ModelCorePermissions.PREVIEW)) {
                 sender.sendMessage(Component.text("/modelcore <menu|grid|chest|dialog|camera|player|wardrobe>", PreviewViews.MINT)
                     .append(Component.text("    模型与玩家预览", net.kyori.adventure.text.format.NamedTextColor.GRAY)));
-                sender.sendMessage(Component.text("/modelcore list | stop", PreviewViews.MINT)
+                sender.sendMessage(Component.text("/modelcore list | info <ID> | stop", PreviewViews.MINT)
                     .append(Component.text("    查看目录或关闭当前预览", net.kyori.adventure.text.format.NamedTextColor.GRAY)));
             }
             world.help(sender);

@@ -57,7 +57,13 @@ public final class PreviewSessions implements Listener {
         closeAll();
     }
 
+    Catalog catalog() { return catalog; }
+
     void show(Player player, Target target) {
+        if (!target.view().player() && target.view() != View.EXIT && catalog.size() == 0) {
+            player.sendMessage("当前目录没有支持界面预览的模型。请使用 /modelcore info <模型ID> 查看展示方式。");
+            return;
+        }
         if (retired || !packs.ready(player)) {
             player.sendMessage("请先成功加载当前版本的模型资源包。");
             return;
@@ -93,6 +99,7 @@ public final class PreviewSessions implements Listener {
     }
 
     void camera(Player player, Target target, PreviewCamera camera) {
+        if (catalog.size() == 0) return;
         if (player.getOpenInventory().getTopInventory().getHolder() instanceof Menu) player.closeInventory();
         if (retired || !packs.ready(player)) return;
         Page page = new Page(target, camera);

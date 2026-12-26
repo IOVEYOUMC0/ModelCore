@@ -11,23 +11,27 @@ written to `models-report.json` and can be queried from Python with
 
 | Capability | Ray | Mesh (experimental) | Native |
 |---|---:|---:|---:|
-| GUI glyph preview | Yes | Through the shared Ray data | Through the shared Ray data in the full pack |
+| Java catalog GUI preview | Yes | No | No |
 | World item, hand, frame, ground and inventory carriers | Yes | Yes | Yes |
 | Arbitrary box, triangle, rotation and shear | Yes | Yes | No |
-| Skeletal animation | Yes | Not yet | No |
-| Texture flipbook clock | Exact per-book FPS | Exact per-book FPS | Vanilla only |
+| Skeletal animation | Yes | Not yet | Experimental rigid cuboid groups only |
+| Texture flipbook clock | Exact per-book FPS | Exact per-book FPS | No, vanilla static textures only |
 | Directional / ambient / emissive lighting | Yes | Yes | Directional only |
 | Per-face emissive | Yes | Yes | No |
 | Vanilla outline carrier | Yes | Yes | Uses the normal vanilla item model |
 | Core shader required for world drawing | Yes | Yes | **No** |
-| Works when Iris replaces ModelCore core programs | No | No | **Yes for the native item model** |
+| Works when Iris replaces ModelCore core programs | No | No | Native item geometry tested with eight packs |
 
-“Native works when Iris replaces the programs” does not mean Iris has been tested by this source
-change. It follows from using only vanilla item-model geometry, UVs and render states. A real Iris
-client run is still required before making a verified compatibility claim.
+A local Minecraft 26.3 client with Iris 1.11.7 and Sodium 0.9.2 displayed Native lantern and
+Manta multi-entity playback under
+Complementary Reimagined r5.10, BSL 10.1.10, Complementary Unbound r5.10.1, Photon 1.4,
+Bliss 2.1.2, Sildur's Vibrant 2.03, MakeUp UltraFast 9.6b and Solas 3.10. Every pack
+reported `selected=true` and `fallback=false`. Bliss needed `TRANSLUCENT_ENTITIES` for the
+alpha strip against the sky. Solas needed `SHADOW_ENTITIES` for the ground shadows.
+See [paired captures](compiler/iris-options.jpg) and [all eight packs](compiler/iris-native.jpg).
 
-“Native 使用原版物品模型”不代表本轮已在 Iris 客户端实测。这里只确认它不依赖 ModelCore 的
-世界顶点着色器，正式兼容结论仍需真实客户端验证。
+本地原有 1 个光影包，另从 Modrinth 获取 7 个。8 个包都能看到 Native 灯笼和 Manta 运动。
+Bliss 的半透明实体、Solas 的实体投影需要单独设置。详见[实机测试和限制](compiler/JAVA7.md)。
 
 ## Mesh protocol / Mesh 协议
 
@@ -103,36 +107,42 @@ textures share the packed sprite and retain face UV quarter turns. It refuses:
 - flipbook textures;
 - zero-thickness elements;
 - `world.stretch`;
-- animation and non-directional lighting policies.
+- non-directional lighting and animation outside the opt-in rigid group path.
 
-Artwork keeps the original pixels but is placed in the same data sprite with one transparent texel
-of padding to reduce mip bleeding. Native model faces omit custom-model-data tint indices.
+Java packs the cropped artwork with two texels of edge extrusion. Native model faces omit custom-model-data tint indices.
 
 `backend: "native"` 接受静止盒子以及 26.3 方块元素支持的 Euler 旋转、UV 四分之一转和多材质。
 无法准确表示的三角面、骨骼旋转缩放、剪切、镜像负缩放、翻页贴图、发光面和零厚度元素都会
-明确拒绝。贴图保留原始像素并增加一纹素透明边距，减少 mipmap 串色。
+明确拒绝。Java 贴图保留原始像素并外扩两纹素边缘，减少 mipmap 串色。
 
-Use `python -X utf8 pack/make_pack.py --native-only --output native.zip` to generate a ZIP that
+Use `java -jar cli/build/libs/ModelCore-CLI.jar native --project PROJECT --output native.zip` to generate a ZIP that
 contains no core-shader override. The sprite is cropped to the padded artwork and UVs are rebased,
 removing Ray headers, geometry/animation tables and Mesh descriptors. The archive deliberately
 omits the glyph GUI and Wardrobe preview, which depend on ModelCore core shaders.
 
-## Dynamic native research / 动态 Native 研究
+## Dynamic native / 动态 Native
 
-The encoder already separates rigid motion groups into track instances. A dynamic native exporter
-would create one display entity per distinct rigid motion track, not one per cube. Static or
-co-moving cubes can share one entity. Moving bones, visibility changes and independent
-transforms require separate entities.
+The Java compiler exports a validated rigid-motion report. The plugin creates one non-persistent
+ItemDisplay per distinct rigid motion group, so static or co-moving cubes share one entity.
+Each clip stores one shared timeline with a transform per group. During playback the server updates
+only moving groups. A group is retired when any part is removed, when the catalog is reloaded, or when the
+owner plugin is disabled.
 
 This reduces entity count when many cubes share a rigid body, but hierarchy branches can approach
 one entity per moving bone. Each entity costs an item display spawn, transformation updates,
 client interpolation, culling and network traffic.
 
-`native_dynamic.plan(model,motions,options)` groups cubes whose evaluated matrices and visibility
-agree in every motion, including different bones following the same trajectory. It reports entity
-count, moving entities, entity limit, update frequency/ticks, LOD distance and an upper-bound
-transform update rate. The server-side ItemDisplay scheduler is not yet implemented, so dynamic
-Native remains a planned runtime feature.
+`native_dynamic.plan(model,motions,options)` remains the Python reference. The Java planner
+`NativeMotion.plan` compares each bone's transform relative to its first visible pose across all
+selected clips, including visibility transitions. The exporter rejects unsupported hidden bones,
+reflection, shear, non-rigid scaling, animated textures and emissive materials with diagnostics.
+The default policy allows 64 displays, updates every 2 ticks within 24 blocks and every 4 ticks
+up to 48 blocks, and stops beyond that distance. API quotas count physical ItemDisplay entities,
+and `NativeDisplay` exposes pause, resume, scale, visibility and lifecycle operations.
+
+Java 的 `NativeMotion.plan` 按相对变换和可见性分组，导出器生成每组轨迹，插件负责多实体
+播放和距离 LOD。动态 Native 仍是实验 API，实体发包量、多人长时间压力和所有模型的实机
+覆盖尚未完成。
 
 ## Iris levels / Iris 兼容层级
 
@@ -145,5 +155,4 @@ Native remains a planned runtime feature.
 4. **Optional client compatibility mod:** may provide a real vertex/mesh interface, but is outside
    the vanilla-only core goal.
 
-Only the first two levels are architectural expectations here. Neither level with Iris was run in
-a real 26.3 client during this change.
+The client matrix above exercised Native with third-party packs. Ray and Mesh remain unverified under third-party shader replacement.

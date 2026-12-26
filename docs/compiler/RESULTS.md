@@ -1,5 +1,7 @@
 # Java 编译器差分与实测
 
+本页保留 java-5 历史测量。参见 [java-6 逐像素定位与 JFR](JAVA6.md) 和 [java-7 性能、外部语料、Purpur 与 Iris 验证](JAVA7.md)。
+
 基线为 `e918e176d6003690d3a90d4e268d05776b2ade7b`。本轮 Java 编译器标识为 `2.0.0-java-5`。测试使用仓库默认的 3 个 Ray 模型和 2 套时装。[覆盖矩阵与限制](../JAVA_COMPILER.md)　[差分原始结果](equivalence.json)　[逐轮性能数据](benchmark.json)
 
 ## 生成体积

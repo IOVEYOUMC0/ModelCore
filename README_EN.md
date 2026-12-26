@@ -38,7 +38,7 @@ The project also retains world-space, item and display-entity rendering plus Ray
 - Per-model directional, ambient, or emissive lighting policies.
 - Independent rotation, translation, and scale overrides for world item display contexts.
 - A static Mesh backend with explicit descriptors that submits rest-pose models through ordinary rasterized geometry.
-- A static Native backend that folds representable axis-aligned boxes back into real Minecraft item models.
+- A Native backend that exports ordinary Minecraft cuboids and optionally animates groups of rigid parts using ItemDisplays.
 
 ### Models and Animation
 
@@ -119,9 +119,9 @@ ModelCore does not receive arbitrary continuous mouse coordinates. Dialog hover 
 | CraftEngine | Optional integration; real-server verification pending |
 | Third-party core shader packs | Partially supported through Shader Composer |
 | Sodium | Not yet verified |
-| Iris / third-party shader packs | World-space model rendering is not yet supported |
+| Iris / third-party shader packs | Native tested with eight packs. Ray and Mesh depend on ModelCore core programs |
 
-> **Note:** World-space model rendering currently targets the vanilla Minecraft rendering pipeline. It has not yet been adapted to Iris or other third-party shader pipelines.
+> Shadow and translucency settings vary by pack. See the [client comparisons](docs/compiler/JAVA7.md).
 >
 > Shader Composer resolves conflicts between resource-pack core shaders. It does not provide compatibility with third-party shader packs.
 
@@ -148,8 +148,8 @@ See the project verification documentation for test environments, performance me
 - Only the specified Minecraft client version is currently supported.
 - Compatibility with every third-party core shader and shader pack is not guaranteed.
 - Some advanced animation features are not yet implemented.
-- The `mesh` backend remains experimental and accepts static world item models on devices with eight-lane subgroup support. Without the extension the pack still compiles, but Mesh carriers are not drawn. GUI previews keep using the shared ray core.
-- The Native backend accepts static boxes and 26.3 cuboid Euler rotations. It cannot represent skeletal rotation or scale, triangles, shears, animation or flipbooks.
+- The experimental `mesh` backend accepts static world item models on devices with eight-lane subgroup support. Without the extension Mesh carriers are not drawn. Java GUI navigation uses models with the `gui` capability.
+- Native accepts 26.3 cuboid Euler rotations. Set `native_motion: true` for experimental rigid groups. Triangles, shear, flipbooks, emissive materials and dynamic scaling are rejected.
 - The lightmap alpha data side channel is an experimental build option disabled by default and still requires OpenGL and Vulkan client validation.
 - New models and animations still require rebuilding and loading the resource pack.
 - Production conversion and `/modelcore convert` use the embedded Java compiler. Python, NumPy, Pillow and a client JAR are no longer required. Python remains an optional reference implementation; see [Java compiler](docs/JAVA_COMPILER.md) for current coverage.

@@ -287,12 +287,32 @@ For a third-party model source such as MaidTalesCore:
 This keeps BetterModel, CraftEngine and ModelCore optional to one another. Third-party assets retain their own
 licenses and must not be redistributed as part of ModelCore's MIT-licensed resources without compatible permission.
 
-The API does not change the backend restrictions documented in Render backends. Mesh remains experimental,
-and Native remains the static vanilla-item route.
+### Dynamic Native
+
+Use `modelsWith("vanilla_world")` to find native item models and `modelsWith("translucent_texture")`
+to identify Native sprites containing partial alpha. These describe the packed assets. The server
+cannot detect a player's shader-pack settings from them. The `/modelcore info <id>` command shows
+playback costs and relevant settings. Catalogs with reports restrict preview navigation to `gui`
+models. `openPreview` returns false for world-only models. Manual catalogs retain legacy behavior.
+
+Models with the `native_motion` capability expose their group count and distance update budget through
+`ModelCoreService.nativeMotion(id)`. `placeNative(owner, location, id, animation, scale)` creates a
+`NativeDisplay` backed by non-persistent vanilla ItemDisplays. Co-moving rigid cubes share one entity,
+and the scheduler updates only active groups. Updates sleep when no ready resource-pack viewer is in
+range or when the distance LOD suspends them. The handle supports animation changes, pause, resume,
+scaling, per-player visibility and group removal. Removing one part, reloading the catalog or disabling
+the owner retires the whole group.
+
+Dynamic Native consumes both the owner's and global quotas by physical ItemDisplay count. The compiler
+diagnoses triangles, emissive or flipbook materials, hidden bones, reflections, shear and non-rigid
+scaling that vanilla ItemDisplay cannot preserve. `playback()` and `place()` reject models with grouped
+tracks so callers use `placeNative()`. The API does not change the backend restrictions documented in
+Render backends. Mesh remains experimental, and Dynamic Native is still an experimental vanilla-item
+capability.
 
 ## Verification scope
 
-The API value conversion, carrier tags, logical progress, validation, compilation against Paper 26.3, Bukkit
-service registration and plugin lifecycle code are covered by offline checks. This work does not claim a live
-Paper server, Folia, CraftEngine virtual-display integration, Sodium, Iris, or Minecraft client integration test
-was performed.
+Offline checks cover the API, carrier tags, progress and input validation. A separate caller plugin
+exercised service registration, playback, visibility, cleanup, reload, owner disable and pack delivery
+with one client on Purpur 26.3. See [client and server results](compiler/JAVA7.md). Upstream Paper,
+Folia, live CraftEngine virtual displays and multiplayer performance remain unverified.

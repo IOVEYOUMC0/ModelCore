@@ -39,11 +39,16 @@ final class WorldPreview implements Listener {
     }
 
     private final PackPublisher packs;
+    private final Plugin plugin;
+    private final NativeDisplays nativeDisplays;
+    private static String previewKey(UUID player) { return "preview:"+player; }
     private record Preview(UUID owner, ItemDisplay display, Catalog.Model model,
                            lab.modelcore.api.DisplayAnimation choice, long start, long next) {}
     private final java.util.Map<UUID, Preview> active = new java.util.HashMap<>();
 
-    WorldPreview(Plugin plugin, PackPublisher packs) {
+    WorldPreview(Plugin plugin, PackPublisher packs,NativeDisplays nativeDisplays) {
+        this.plugin=plugin;
+        this.nativeDisplays=nativeDisplays;
         key = new NamespacedKey(plugin, "world_preview");
         this.packs = packs;
     }
@@ -60,14 +65,25 @@ final class WorldPreview implements Listener {
     }
 
     /** In front of the player at foot height. Source +Z faces them, the side a GUI shows at yaw 0. False at the limit. */
-    boolean place(Player player, Catalog.Model model, int clip, int speed, float scale) {
-        if (displays(player.getUniqueId()).size() >= LIMIT) return false;
+    boolean place(Player player, Catalog.Model model, int clip, int speed, float scale,
+                  lab.modelcore.compiler.NativeRig rig) {
+        var owner=previewKey(player.getUniqueId());
+        if (displays(player.getUniqueId()).size()+nativeDisplays.previews(owner) >= LIMIT) return false;
         double turn = Math.toRadians(player.getYaw());
         double distance = 2 + Math.min(12, Math.max(1, model.blocks()) * scale);
         Location at = player.getLocation().add(-Math.sin(turn) * distance, 0, Math.cos(turn) * distance);
         at.setRotation(Location.normalizeYaw(player.getYaw() + 180), 0);
         long start = at.getWorld().getGameTime();
         WorldTag tag = WorldTag.at(at.getWorld().getGameTime(), clip, speed, WorldTag.LOOP);
+        var choice = new lab.modelcore.api.DisplayAnimation(clip,
+            java.util.Arrays.stream(lab.modelcore.api.DisplayAnimation.Speed.values())
+                .filter(v -> v.factor() == tag.factor()).findFirst().orElseThrow(),
+            speed == WorldTag.PAUSED ? lab.modelcore.api.DisplayAnimation.Playback.DEFAULT
+                : lab.modelcore.api.DisplayAnimation.Playback.LOOP, 0);
+        if(rig!=null) {
+            nativeDisplays.place(owner,plugin,at,model,rig,choice,scale);
+            return true;
+        }
         ItemDisplay entity = at.getWorld().spawn(at, ItemDisplay.class, display -> {
             display.setVisibleByDefault(false);
             display.setPersistent(false);
@@ -79,11 +95,6 @@ final class WorldPreview implements Listener {
                 new Vector3f(scale), new Quaternionf()));
             display.setViewRange(range(model.blocks(), scale));
         });
-        var choice = new lab.modelcore.api.DisplayAnimation(clip,
-            java.util.Arrays.stream(lab.modelcore.api.DisplayAnimation.Speed.values())
-                .filter(v -> v.factor() == tag.factor()).findFirst().orElseThrow(),
-            speed == WorldTag.PAUSED ? lab.modelcore.api.DisplayAnimation.Playback.DEFAULT
-                : lab.modelcore.api.DisplayAnimation.Playback.LOOP, 0);
         long next = PlaybackMath.carrier(ApiBridge.animationInfo(model, clip), choice, start, start).next();
         active.put(entity.getUniqueId(), new Preview(player.getUniqueId(), entity, model, choice, start, next));
         packs.bounds(entity, model, scale);
@@ -115,7 +126,7 @@ final class WorldPreview implements Listener {
     int clear(UUID owner) {
         List<ItemDisplay> found = displays(owner);
         found.forEach(ItemDisplay::remove);
-        return found.size();
+        return found.size()+nativeDisplays.clearPreviews(owner==null?null:previewKey(owner));
     }
 
     @EventHandler public void quit(PlayerQuitEvent event) { clear(event.getPlayer().getUniqueId()); }

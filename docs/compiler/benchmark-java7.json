@@ -1,0 +1,315 @@
+{
+  "median": {
+    "old-cold": {
+      "wallMs": 1559,
+      "peakRSSMiB": 139.34,
+      "compileMs": 1254,
+      "hits": 0,
+      "pauses": 3,
+      "pauseMs": 23.922,
+      "pack": 79237,
+      "module": 88854,
+      "outfitPng": 23553,
+      "dataPng": 12892
+    },
+    "old-hit": {
+      "wallMs": 1562,
+      "peakRSSMiB": 134.18,
+      "compileMs": 1094,
+      "hits": 3,
+      "pauses": 3,
+      "pauseMs": 18.108,
+      "pack": 79237,
+      "module": 88854,
+      "outfitPng": 23553,
+      "dataPng": 12892
+    },
+    "new-cold": {
+      "wallMs": 1612,
+      "peakRSSMiB": 134.98,
+      "compileMs": 1275,
+      "hits": 0,
+      "pauses": 3,
+      "pauseMs": 22.005,
+      "pack": 78233,
+      "module": 87850,
+      "outfitPng": 22171,
+      "dataPng": 12824
+    },
+    "new-hit": {
+      "wallMs": 713,
+      "peakRSSMiB": 105.14,
+      "compileMs": 467,
+      "hits": 3,
+      "pauses": 0,
+      "pauseMs": 0,
+      "pack": 78233,
+      "module": 87850,
+      "outfitPng": 22171,
+      "dataPng": 12824
+    },
+    "python": {
+      "wallMs": 2596,
+      "peakRSSMiB": 90.8,
+      "pack": 100264,
+      "module": 109611,
+      "outfitPng": 38036,
+      "dataPng": 18652
+    }
+  },
+  "runs": {
+    "old-cold": [
+      {
+        "wallMs": 2009,
+        "peakRSSMiB": 140.17,
+        "compileMs": 1120,
+        "hits": 0,
+        "pauses": 3,
+        "pauseMs": 23.922,
+        "pack": 79237,
+        "module": 88854,
+        "png": {
+          "courier": 3298,
+          "lantern": 3296,
+          "manta": 6298
+        },
+        "outfitPng": 23553,
+        "dataPng": 12892
+      },
+      {
+        "wallMs": 1486,
+        "peakRSSMiB": 139.34,
+        "compileMs": 1254,
+        "hits": 0,
+        "pauses": 3,
+        "pauseMs": 21.755,
+        "pack": 79237,
+        "module": 88854,
+        "png": {
+          "courier": 3298,
+          "lantern": 3296,
+          "manta": 6298
+        },
+        "outfitPng": 23553,
+        "dataPng": 12892
+      },
+      {
+        "wallMs": 1559,
+        "peakRSSMiB": 132.84,
+        "compileMs": 1324,
+        "hits": 0,
+        "pauses": 3,
+        "pauseMs": 23.939999999999998,
+        "pack": 79237,
+        "module": 88854,
+        "png": {
+          "courier": 3298,
+          "lantern": 3296,
+          "manta": 6298
+        },
+        "outfitPng": 23553,
+        "dataPng": 12892
+      }
+    ],
+    "old-hit": [
+      {
+        "wallMs": 1993,
+        "peakRSSMiB": 132.12,
+        "compileMs": 1094,
+        "hits": 3,
+        "pauses": 3,
+        "pauseMs": 20.282,
+        "pack": 79237,
+        "module": 88854,
+        "png": {
+          "courier": 3298,
+          "lantern": 3296,
+          "manta": 6298
+        },
+        "outfitPng": 23553,
+        "dataPng": 12892
+      },
+      {
+        "wallMs": 1231,
+        "peakRSSMiB": 134.98,
+        "compileMs": 1004,
+        "hits": 3,
+        "pauses": 3,
+        "pauseMs": 17.297,
+        "pack": 79237,
+        "module": 88854,
+        "png": {
+          "courier": 3298,
+          "lantern": 3296,
+          "manta": 6298
+        },
+        "outfitPng": 23553,
+        "dataPng": 12892
+      },
+      {
+        "wallMs": 1562,
+        "peakRSSMiB": 134.18,
+        "compileMs": 1315,
+        "hits": 3,
+        "pauses": 3,
+        "pauseMs": 18.108,
+        "pack": 79237,
+        "module": 88854,
+        "png": {
+          "courier": 3298,
+          "lantern": 3296,
+          "manta": 6298
+        },
+        "outfitPng": 23553,
+        "dataPng": 12892
+      }
+    ],
+    "new-cold": [
+      {
+        "wallMs": 2167,
+        "peakRSSMiB": 132.07,
+        "compileMs": 1174,
+        "hits": 0,
+        "pauses": 3,
+        "pauseMs": 20.029,
+        "pack": 78233,
+        "module": 87850,
+        "png": {
+          "courier": 3632,
+          "lantern": 3155,
+          "manta": 6037
+        },
+        "outfitPng": 22171,
+        "dataPng": 12824
+      },
+      {
+        "wallMs": 1505,
+        "peakRSSMiB": 134.98,
+        "compileMs": 1275,
+        "hits": 0,
+        "pauses": 3,
+        "pauseMs": 22.005,
+        "pack": 78233,
+        "module": 87850,
+        "png": {
+          "courier": 3632,
+          "lantern": 3155,
+          "manta": 6037
+        },
+        "outfitPng": 22171,
+        "dataPng": 12824
+      },
+      {
+        "wallMs": 1612,
+        "peakRSSMiB": 137.4,
+        "compileMs": 1359,
+        "hits": 0,
+        "pauses": 3,
+        "pauseMs": 31.982,
+        "pack": 78233,
+        "module": 87850,
+        "png": {
+          "courier": 3632,
+          "lantern": 3155,
+          "manta": 6037
+        },
+        "outfitPng": 22171,
+        "dataPng": 12824
+      }
+    ],
+    "new-hit": [
+      {
+        "wallMs": 1347,
+        "peakRSSMiB": 105.14,
+        "compileMs": 401,
+        "hits": 3,
+        "pauses": 0,
+        "pauseMs": 0,
+        "pack": 78233,
+        "module": 87850,
+        "png": {
+          "courier": 3632,
+          "lantern": 3155,
+          "manta": 6037
+        },
+        "outfitPng": 22171,
+        "dataPng": 12824
+      },
+      {
+        "wallMs": 708,
+        "peakRSSMiB": 105.99,
+        "compileMs": 467,
+        "hits": 3,
+        "pauses": 0,
+        "pauseMs": 0,
+        "pack": 78233,
+        "module": 87850,
+        "png": {
+          "courier": 3632,
+          "lantern": 3155,
+          "manta": 6037
+        },
+        "outfitPng": 22171,
+        "dataPng": 12824
+      },
+      {
+        "wallMs": 713,
+        "peakRSSMiB": 96.55,
+        "compileMs": 476,
+        "hits": 3,
+        "pauses": 0,
+        "pauseMs": 0,
+        "pack": 78233,
+        "module": 87850,
+        "png": {
+          "courier": 3632,
+          "lantern": 3155,
+          "manta": 6037
+        },
+        "outfitPng": 22171,
+        "dataPng": 12824
+      }
+    ],
+    "python": [
+      {
+        "wallMs": 2596,
+        "peakRSSMiB": 90.8,
+        "pack": 100264,
+        "module": 109611,
+        "png": {
+          "courier": 5184,
+          "manta": 8493,
+          "lantern": 4975
+        },
+        "outfitPng": 38036,
+        "dataPng": 18652
+      },
+      {
+        "wallMs": 2691,
+        "peakRSSMiB": 90.94,
+        "pack": 100264,
+        "module": 109611,
+        "png": {
+          "courier": 5184,
+          "manta": 8493,
+          "lantern": 4975
+        },
+        "outfitPng": 38036,
+        "dataPng": 18652
+      },
+      {
+        "wallMs": 2436,
+        "peakRSSMiB": 90.48,
+        "pack": 100264,
+        "module": 109611,
+        "png": {
+          "courier": 5184,
+          "manta": 8493,
+          "lantern": 4975
+        },
+        "outfitPng": 38036,
+        "dataPng": 18652
+      }
+    ]
+  }
+}

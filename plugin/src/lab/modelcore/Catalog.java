@@ -87,6 +87,15 @@ final class Catalog {
 
     static Catalog defaults() { return new Catalog(DEFAULTS, List.of(SKIN)); }
 
+    /** GUI navigation must never treat a vanilla item sprite as a Ray data texture. */
+    Catalog previews(java.util.Map<String, lab.modelcore.api.ModelDetails> details) {
+        if (details.isEmpty()) return this; // Legacy manual catalogs have no capabilities report.
+        return new Catalog(models.stream().filter(model -> {
+            var info = details.get(model.id());
+            return info != null && info.capabilities().contains("gui");
+        }).toList(), outfits);
+    }
+
     static Catalog strict(Path file) throws IOException {
         if (!Files.isRegularFile(file, java.nio.file.LinkOption.NOFOLLOW_LINKS))
             throw new IOException("Missing catalog " + file);

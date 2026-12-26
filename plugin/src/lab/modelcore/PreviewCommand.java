@@ -18,7 +18,7 @@ import org.bukkit.entity.Player;
 /** Commands that choose a catalog entry and open one of ModelCore's preview surfaces. */
 final class PreviewCommand {
     static final List<String> MODES = List.of(
-        "menu", "grid", "chest", "dialog", "camera", "player", "wardrobe", "stop", "list");
+        "menu", "grid", "chest", "dialog", "camera", "player", "wardrobe", "stop", "list","info");
     private final ModelCoreRuntime runtime;
 
     PreviewCommand(ModelCoreRuntime runtime) {
@@ -56,6 +56,10 @@ final class PreviewCommand {
             list(sender, catalog);
             return true;
         }
+        if(mode.equalsIgnoreCase("info") && args.length==2) {
+            describe(sender,args[1]);
+            return true;
+        }
         View view = view(mode);
         if (view == null) {
             help(sender);
@@ -76,6 +80,12 @@ final class PreviewCommand {
             idArg = 2;
         } else {
             help(sender);
+            return true;
+        }
+        catalog = runtime.sessions().catalog();
+        if (!view.player() && (catalog.size() == 0 || (args.length > idArg && catalog.find(args[idArg]) < 0
+                && runtime.catalog().find(args[idArg]) >= 0))) {
+            error(sender, "此模型或目录仅支持世界展示。输入 /modelcore info <模型ID> 查看能力。");
             return true;
         }
         int index = view == View.WARDROBE && catalog.looks() > 1 ? 1 : 0;
@@ -104,6 +114,33 @@ final class PreviewCommand {
             sender.sendMessage(Component.text("已发送模型预览  " + mode + "  " + model.name(), MINT));
         }
         return true;
+    }
+
+    private void describe(CommandSender sender,String id) {
+        var api=runtime.api();
+        var model=api.model(id).orElse(null);
+        if(model==null) { error(sender,"没有这个模型。输入 /modelcore list 查看可用 ID。"); return; }
+        var details=api.details(id).orElse(null);
+        sender.sendMessage(Component.text(model.name()+"  ·  "+model.id()+"  ·  "+
+            (details==null?"未提供后端信息":details.backend()),COPPER));
+        sender.sendMessage(Component.text(model.itemModel()+"  ·  高度 "+model.heightBlocks()+" 格",MINT));
+        for(var clip:model.animationInfo())
+            sender.sendMessage(Component.text("  "+clip.index()+"  "+clip.name()+"   "+
+                String.format(Locale.ROOT,"%.3f s",clip.seconds())+"  "+clip.defaultPlayback(),NamedTextColor.GRAY));
+        if(details!=null) {
+            sender.sendMessage(Component.text("能力  "+String.join("、",new java.util.TreeSet<>(details.capabilities())),MINT));
+            sender.sendMessage(Component.text(details.capabilities().contains("needs_core_shader_for_world")
+                ?"世界展示需要 ModelCore 核心着色器。":"世界展示可使用原版物品管线。",MINT));
+            if (details.capabilities().contains("vanilla_world")) {
+                sender.sendMessage(Component.text("投影取决于客户端光影包的实体阴影设置。", NamedTextColor.GRAY));
+                if (details.capabilities().contains("translucent_texture"))
+                    sender.sendMessage(Component.text("贴图含半透明像素。若显示异常，请检查光影包的半透明实体选项。", NamedTextColor.YELLOW));
+            }
+        }
+        api.nativeMotion(id).ifPresent(info->sender.sendMessage(Component.text(String.format(Locale.ROOT,
+            "Native 实体 %d 个，其中 %d 个运动。%.1f 格内约 %.1f 次更新/秒，至 %.1f 格约 %.1f 次/秒。",
+            info.entities(),info.movingEntities(),info.distance()/2,info.updatesPerSecond(0),
+            info.distance(),info.updatesPerSecond(info.distance())),MINT)));
     }
 
     private static void list(CommandSender sender, Catalog catalog) {
@@ -145,6 +182,7 @@ final class PreviewCommand {
         sender.sendMessage(Component.text("/modelcore dialog" + suffix + " [动作]    原版 Dialog 单款预览", MINT));
         sender.sendMessage(Component.text("/modelcore camera" + suffix + "    固定大模型工作室", MINT));
         sender.sendMessage(Component.text("/modelcore list    查看模型、动作和时装 ID", MINT));
+        sender.sendMessage(Component.text("/modelcore info <模型ID>    查看后端、动作时长和展示预算", MINT));
         if (sender instanceof Player) sender.sendMessage(Component.text("/modelcore stop    关闭当前预览", MINT));
         String outfit = suffix.replace("模型ID", "时装ID");
         sender.sendMessage(Component.text("/modelcore player" + outfit + "    玩家全身像", MINT));
@@ -153,10 +191,11 @@ final class PreviewCommand {
 
     List<String> complete(CommandSender sender, String[] args) {
         if (!sender.hasPermission(ModelCorePermissions.PREVIEW)) return List.of();
-        Catalog catalog = runtime.catalog();
+        Catalog catalog = runtime.sessions().catalog();
         String prefix = args.length == 0 ? "" : args[args.length - 1].toLowerCase(Locale.ROOT);
         List<String> choices;
         if (args.length <= 1) choices = MODES;
+        else if(args[0].equalsIgnoreCase("info") && args.length==2) choices=runtime.catalog().ids();
         else if (view(args[0]) == null) return List.of();
         else if (sender instanceof ConsoleCommandSender && args.length == 2) {
             choices = Bukkit.getOnlinePlayers().stream().map(Player::getName).toList();

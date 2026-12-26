@@ -99,9 +99,19 @@ final class PackPublisher implements Listener {
 
     void deploy(Delivery next) {
         Delivery old = current;
+        if (unchanged(old,next)) return;
         current = next;
         states.clear();
         for (Player player : plugin.getServer().getOnlinePlayers()) send(player, old);
+    }
+
+    static boolean unchanged(Delivery old, Delivery next) {
+        if (old == null || next == null || old.version() == null || !old.version().equals(next.version())) return false;
+        var a=old.request();
+        var b=next.request();
+        if (a == null || b == null) return a == b;
+        return a.required()==b.required() && Objects.equals(a.prompt(),b.prompt())
+            && a.packs().getFirst().uri().equals(b.packs().getFirst().uri());
     }
 
     private void send(Player player, Delivery old) {

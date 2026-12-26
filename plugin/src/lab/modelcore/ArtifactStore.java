@@ -7,6 +7,7 @@ import java.security.NoSuchAlgorithmException;
 import java.util.*;
 import java.util.zip.*;
 import lab.modelcore.api.ModelDetails;
+import lab.modelcore.compiler.NativeRig;
 import lab.modelcore.composer.Json;
 import lab.modelcore.composer.Module;
 
@@ -31,16 +32,16 @@ final class ArtifactStore {
     }
 
     record Build(Catalog catalog, PackPublisher.Published pack, Module module, Map<String, ModelDetails> details,
-                 Map<String, Stamp> validated) {
+                 Map<String, Stamp> validated,Map<String,NativeRig> rigs) {
         void checkUnchanged(Path directory) throws IOException {
             require(validated.equals(stamps(directory)), "staging changed after validation");
         }
-        Build { details = Map.copyOf(details); }
+        Build { details = Map.copyOf(details); rigs=Map.copyOf(rigs); }
         static Build manual(Path file) throws IOException {
             var catalog = Catalog.strict(file);
-            return new Build(catalog, new PackPublisher.Published("catalog-" + hash(file, "SHA-256")), null, Map.of(), Map.of());
+            return new Build(catalog, new PackPublisher.Published("catalog-" + hash(file, "SHA-256")), null, Map.of(), Map.of(),Map.of());
         }
-        static Build local(Catalog catalog) { return new Build(catalog, null, null, Map.of(), Map.of()); }
+        static Build local(Catalog catalog) { return new Build(catalog, null, null, Map.of(), Map.of(),Map.of()); }
     }
 
     static MessageDigest digest(String algorithm) {
@@ -83,6 +84,7 @@ final class ArtifactStore {
         var rows = Json.list(Json.parse(Files.readString(dir.resolve("models-report.json"))), "report");
         require(rows.size() == catalog.size() + catalog.looks() - 1, "report size");
         Map<String, ModelDetails> details = new HashMap<>();
+        Map<String,NativeRig> rigs = new HashMap<>();
         try (ZipFile archive = new ZipFile(dir.resolve(PACK).toFile());
              ZipFile module = new ZipFile(dir.resolve(MODULE).toFile())) {
             var files = verify(archive);
@@ -99,6 +101,19 @@ final class ArtifactStore {
                 require(files.containsKey(CORE + stage) && assets.containsKey("modelcore/vanilla/core/" + stage), stage);
             require(files.containsKey(CORE + "lightmap.fsh") == Boolean.TRUE.equals(about.get("lightmap_telemetry")), "lightmap");
             Set<String> expectedItems = new HashSet<>(catalog.ids());
+            for(int i=0;i<catalog.size();i++) {
+                var row=Json.object(rows.get(i),"row");
+                if(!row.containsKey("native_motion")) continue;
+                String id=catalog.get(i).id();
+                require("native".equals(row.get("backend")),id+" Native backend");
+                var rig=NativeRig.read(row);
+                rigs.put(id,rig);
+                for(int g=0;g<rig.groups();g++) {
+                    String path=NativeRig.path(id,g);
+                    expectedItems.add(path);
+                    require(files.containsKey("assets/modelcore/models/item/"+path+".json"),path);
+                }
+            }
             for (String path : files.keySet()) {
                 if (path.startsWith("assets/modelcore/items/"))
                     require(expectedItems.remove(path.substring("assets/modelcore/items/".length()).replaceFirst("\\.json$", "")), path);
@@ -106,6 +121,7 @@ final class ArtifactStore {
                     require(files.get(path).equals(assets.get(path)), path);
                 else require(path.equals("pack.mcmeta") || path.matches(CORE + "(text|item|rendertype_outline)\\.[vf]sh"), path);
             }
+            require(expectedItems.isEmpty(),"missing item definitions");
             for (String path : assets.keySet())
                 require(path.startsWith("modelcore/vanilla/") || path.equals("modelcore/module.json")
                     || assets.get(path).equals(files.get(path)), path);
@@ -148,10 +164,12 @@ final class ArtifactStore {
                 Json.object(row.get("capabilities"), id).forEach((key, value) -> {
                     if (Boolean.TRUE.equals(value)) capabilities.add(key);
                 });
+                require(capabilities.contains("native_motion") == rigs.containsKey(id), id + " Native motion capabilities");
+                require(!capabilities.contains("vanilla_world") || "native".equals(backend), id + " vanilla world backend");
                 details.put(id, new ModelDetails(backend, capabilities, box, pack.hash(), "1.0", 5, animationBounds));
             }
         }
-        return new Build(catalog, pack, Module.open(dir.resolve(MODULE)), details, validated);
+        return new Build(catalog, pack, Module.open(dir.resolve(MODULE)), details, validated,rigs);
     }
 
     private static ModelDetails.Bounds bounds(Map<String, Object> row, String id) throws IOException {

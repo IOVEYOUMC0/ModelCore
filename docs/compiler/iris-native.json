@@ -1,0 +1,387 @@
+{
+  "client": "Minecraft 26.3",
+  "iris": "1.11.7",
+  "sodium": "0.9.2",
+  "gpu": "RTX 5070 Laptop GPU",
+  "server": "Purpur 26.3-2660",
+  "nativeZipSha256": "0e809f5fc3e28e57b95a29a086c21be2926c0aa8f505cba7a0495bfa4927bf66",
+  "serverReportSha256": "c731280f1efbe88e91dd1ab0175d2ba1a1b21ef19826ac89eff1e951b6619d3a",
+  "imageSize": [
+    1280,
+    820
+  ],
+  "sampleSize": [
+    12,
+    12
+  ],
+  "alpha": [
+    0,
+    64,
+    128,
+    255
+  ],
+  "x": [
+    441,
+    481,
+    521,
+    561
+  ],
+  "skyY": 476,
+  "groundY": 530,
+  "shadowRegions": [
+    [
+      207,
+      600,
+      380,
+      634
+    ],
+    [
+      705,
+      611,
+      849,
+      630
+    ]
+  ],
+  "controlRegion": [
+    645,
+    533,
+    725,
+    563
+  ],
+  "metric": "mean absolute 8-bit RGB change with all three displays removed, same camera, separate frames",
+  "packs": [
+    {
+      "slug": "reimagined",
+      "file": "ComplementaryReimagined_r5.10.zip",
+      "sha512": "edced01fb330af215ac73b8d9d31011565089f971f87145b87f413f40ee2128b48970aed26f8e5e879899647ec847b3eefca64bfc013aabbcf25275a207f663d",
+      "status": "ComplementaryReimagined_r5.10.zip selected=true fallback=false",
+      "progress": "PROBE PHASE 0.425 0.425 alive true true",
+      "index": 0,
+      "frameSHA256": {
+        "rig0a": "167c6f36b46073bd4b22ff247b76898307ebd24fe9e072afdd58e02168937454",
+        "rig0b": "86565d90c84da2376b28acf2e9506e1d4837dbaecaef3f828fe5ffb2925a91b0",
+        "rig0c": "e84fceb21edad3c88cf283de322db2f6d02bb5d52f5e1c02000f677880411f14"
+      },
+      "defaultDelta": {
+        "file": "ComplementaryReimagined_r5.10.zip",
+        "sky": [
+          0.5,
+          24.5,
+          44.2,
+          100.2
+        ],
+        "ground": [
+          1.1,
+          21.6,
+          43.7,
+          82.7
+        ],
+        "mantaShadow": 66.1,
+        "lanternShadow": 70.6,
+        "control": 1.1,
+        "frameSHA256": {
+          "on0": "f0c9aaec17dbc187fab936efa4f2883ad10e390090e838a2ac91e62d99f9cfac",
+          "off0": "5aad437279e7c5683f1208c1de00ef11fc6621cbbfa57f8d9d45a6340f2fb8a6"
+        }
+      }
+    },
+    {
+      "slug": "bsl-shaders",
+      "version": "7va59jcf",
+      "file": "BSL_v10.1.10.zip",
+      "sha512": "006d309d1283ba95da1f8b6f85f882c8558e33c44f32b625b4e68a0002179b76d99181716d20081239e221f78e66787c395828abc81b0f28080e89895db8b277",
+      "status": "BSL_v10.1.10.zip selected=true fallback=false",
+      "progress": "PROBE PHASE 0.45 0.45 alive true true",
+      "index": 1,
+      "frameSHA256": {
+        "rig1a": "1c9a09a6f06a605530c6fc91a4e81da438f63e52150cc6b82ef2881cfb9b8661",
+        "rig1b": "a1aa6b189f37b554027b70358bb9ab91eae8082c06bcfb910575d564ea471c46",
+        "rig1c": "aaaedb1d8663d9c787dc6a827b0db092ad52b54f17434554d8344c8a5b59d005"
+      },
+      "defaultDelta": {
+        "file": "BSL_v10.1.10.zip",
+        "sky": [
+          0.4,
+          18.6,
+          34.0,
+          74.9
+        ],
+        "ground": [
+          1.2,
+          23.1,
+          45.4,
+          78.2
+        ],
+        "mantaShadow": 8.8,
+        "lanternShadow": 13.0,
+        "control": 1.8,
+        "frameSHA256": {
+          "on1": "94ad20e511020f3bb3533c52710b0e1f7b2214bf8b02ece552dc9b1fddcc3d86",
+          "off1": "882899585d644b419ece7424367c6816023eab9213f23abc1272e74f719268df"
+        }
+      }
+    },
+    {
+      "slug": "complementary-unbound",
+      "version": "6R8q1g3h",
+      "file": "ComplementaryUnbound_r5.10.1.zip",
+      "sha512": "a4dd92aad49c96db70c12e5958febb45aea39db9d05705b9e7cab564c3e24c7b41ed39ce900a955747f2505728198b996320117429a26854781ec47264dbad02",
+      "status": "ComplementaryUnbound_r5.10.1.zip selected=true fallback=false",
+      "progress": "PROBE PHASE 0.4 0.4 alive true true",
+      "index": 2,
+      "frameSHA256": {
+        "rig2a": "7da47e4c12064776bba32a022d5a492339357d99422f9c41522037c2e1722a76",
+        "rig2b": "961e49409cfa35eb9cca0d2ee788823b4392daae874671763be9ec72bb920351",
+        "rig2c": "5683c869a145abe4a19eed0176d0cc70ecfc67fb664432074540587302e65638"
+      },
+      "defaultDelta": {
+        "file": "ComplementaryUnbound_r5.10.1.zip",
+        "sky": [
+          0.2,
+          16.1,
+          34.3,
+          79.8
+        ],
+        "ground": [
+          0.8,
+          23.4,
+          46.2,
+          83.9
+        ],
+        "mantaShadow": 10.5,
+        "lanternShadow": 24.3,
+        "control": 1.1,
+        "frameSHA256": {
+          "on2": "c03e47216aae16b5003ac6733dc35b758e54e5da05e8078ce0be97cb0024fcb1",
+          "off2": "c212a1823e875253c6018646b1d5550e45ce623853fc823a801dbc658e91932b"
+        }
+      }
+    },
+    {
+      "slug": "photon-shader",
+      "version": "BnGklH5y",
+      "file": "photon_v1.4.zip",
+      "sha512": "2dec87084dccf91a72a06235ecbfb3627f066699b5f70583f06077cba61433aedbfa6af28eb68bf1cdc726149cc3d9a587517cfab59e6a24e9d6a40b6874d655",
+      "status": "photon_v1.4.zip selected=true fallback=false",
+      "progress": "PROBE PHASE 0.45 0.45 alive true true",
+      "index": 3,
+      "frameSHA256": {
+        "rig3a": "32d2912573b56b3480abe43297e105b37f5b54c2f2102887710433d5606e34a4",
+        "rig3b": "a5f512eb9822a22cc95476aeca2e19c0d9315d5084ea6f3d832a5833e2990e9e",
+        "rig3c": "d25390a757350d2e1293991d0c909a0dc2b109f9482bd5de61af502188066ed5"
+      },
+      "defaultDelta": {
+        "file": "photon_v1.4.zip",
+        "sky": [
+          0.6,
+          8.3,
+          12.7,
+          33.1
+        ],
+        "ground": [
+          1.0,
+          37.2,
+          54.4,
+          73.4
+        ],
+        "mantaShadow": 15.0,
+        "lanternShadow": 26.1,
+        "control": 1.1,
+        "frameSHA256": {
+          "on3": "a6d781c103c1defd3bcd2f78a8fe231f9d358a105adab7ee3240451fed2b02c0",
+          "off3": "be1bab365bccce43eecab7b8dac00321fcb77dc20b70355f388b52707351d8f5"
+        }
+      }
+    },
+    {
+      "slug": "bliss-shader",
+      "version": "kC2Y8q1P",
+      "file": "Bliss_v2.1.2_(Chocapic13_Shaders_edit).zip",
+      "sha512": "dafc60be4980ec40f40edc0f2625cb0976f3c9ce5ed86383146a120480826bb1de70ef5e38b7f1437294ed4d38c6ef3c82ebef0ae4e00b8cee165788c9c18280",
+      "status": "Bliss_v2.1.2_(Chocapic13_Shaders_edit).zip selected=true fallback=false",
+      "progress": "PROBE PHASE 0.4 0.4 alive true true",
+      "index": 4,
+      "frameSHA256": {
+        "rig4a": "db088c0a9ffd2d9ef50e71f596e0692db15ba55437fd8e36141d037a146e2eaa",
+        "rig4b": "1a023a804ad9aef9d57351ba966a3d679b3dc757258b8e4ec7ece24137ecdf7e",
+        "rig4c": "72d04f67839defea262c2bb97bdb9a13b0906fe59ab3a92e3adb1dda242a117b"
+      },
+      "defaultDelta": {
+        "file": "Bliss_v2.1.2_(Chocapic13_Shaders_edit).zip",
+        "sky": [
+          2.5,
+          2.3,
+          2.3,
+          2.1
+        ],
+        "ground": [
+          3.6,
+          64.8,
+          65.8,
+          65.3
+        ],
+        "mantaShadow": 7.6,
+        "lanternShadow": 14.2,
+        "control": 3.0,
+        "frameSHA256": {
+          "on4": "a95b45c284586182ed197ef6c60328f67060a206e743bcd1aec7e741a5d350f7",
+          "off4": "1914e270b08a6f1a9a75aeb3608cfe8055316384cf6998a7d3ea4da36b4cfdd9"
+        }
+      },
+      "option": "TRANSLUCENT_ENTITIES=true",
+      "optionDelta": {
+        "file": "Bliss_v2.1.2_(Chocapic13_Shaders_edit).zip",
+        "sky": [
+          2.9,
+          32.2,
+          34.4,
+          43.1
+        ],
+        "ground": [
+          4.0,
+          55.5,
+          59.4,
+          70.6
+        ],
+        "mantaShadow": 7.7,
+        "lanternShadow": 13.9,
+        "control": 3.6,
+        "frameSHA256": {
+          "on4": "d3c279ce68d9bcefc99b9afed1ff521bbe6da049327b5a2c971a7a67631e1e40",
+          "off4": "78ae20411bd25e78ef5e7599946266b6f6cce130a584a235d8de17ae45a8d147"
+        }
+      }
+    },
+    {
+      "slug": "sildurs-vibrant-shaders",
+      "version": "JrN3IQ5R",
+      "file": "Sildur's Vibrant Shaders v2.03 Extreme.zip",
+      "sha512": "0d2f0c5f9856696e0997785df17fe8e92f7a7d4c5b14ed7f5f355cd09b3e688bc6cbb7b3c2c839c42ea08a27d37f76e634cee89560549708cde5e7672d6902e7",
+      "status": "Sildur's Vibrant Shaders v2.03 Extreme.zip selected=true fallback=false",
+      "progress": "PROBE PHASE 0.4 0.4 alive true true",
+      "index": 5,
+      "frameSHA256": {
+        "rig5a": "5a7609110a5d640684204ec987ea68c222eb04a0c3aac3e0bdaedc44505a9a92",
+        "rig5b": "0e99e4367d4cc9cea5b557faaa30cf5db865a2f499a54630732f5e2752c982e5",
+        "rig5c": "e51e9b7e9f8aa0446438201cb4cc0263b47f9723a7e01b68d1c7b3a18ddd0028"
+      },
+      "defaultDelta": {
+        "file": "Sildur's Vibrant Shaders v2.03 Extreme.zip",
+        "sky": [
+          0.8,
+          16.3,
+          39.7,
+          67.2
+        ],
+        "ground": [
+          0.9,
+          40.3,
+          73.9,
+          113.5
+        ],
+        "mantaShadow": 10.6,
+        "lanternShadow": 14.4,
+        "control": 1.2,
+        "frameSHA256": {
+          "on5": "677d98d309114377ee69b70639874f8c9897a7040754a5ef0e0b8b76d7be00a7",
+          "off5": "a9a9e80036740e972f3a92edc437cdd940771fd42f32d739cc5a2b35e3601176"
+        }
+      }
+    },
+    {
+      "slug": "makeup-ultra-fast-shaders",
+      "version": "lmC9ppNR",
+      "file": "MakeUp-UltraFast-9.6b.zip",
+      "sha512": "a44b5d1fc74d62aae61b91c76ee84d2213547586b79119ab84926b78e30cafd01ed7ded3451f478fd1634f2e7026e839b828a4eb197ccf4408f599d23dc2dce4",
+      "status": "MakeUp-UltraFast-9.6b.zip selected=true fallback=false",
+      "progress": "PROBE PHASE 0.4 0.4 alive true true",
+      "index": 6,
+      "frameSHA256": {
+        "rig6a": "9cd8c7bc28acfe812f1c807025807672ab2bc048935d161da598a2bbffd23bc2",
+        "rig6b": "76dd5cd68a0ea1b679b92fffb304d87336ca8b7fa2268861201ad3527b55dfe0",
+        "rig6c": "6f2dde9a51ee8623dbafbf8a8685293900cfdf1b842973bfab06cac8215d74a1"
+      },
+      "defaultDelta": {
+        "file": "MakeUp-UltraFast-9.6b.zip",
+        "sky": [
+          1.1,
+          20.8,
+          43.5,
+          110.4
+        ],
+        "ground": [
+          0.6,
+          15.2,
+          29.8,
+          55.8
+        ],
+        "mantaShadow": 19.9,
+        "lanternShadow": 27.3,
+        "control": 0.6,
+        "frameSHA256": {
+          "on6": "ce2a04e5879371f8f55e15f3bf4f05d3041ea8419a5abb092ad65bb9d8aadb9a",
+          "off6": "c10d81c329c511826a66b52845edc6c0eca181049806daca6e67470f250ef612"
+        }
+      }
+    },
+    {
+      "slug": "solas-shader",
+      "version": "wRYuBRyE",
+      "file": "Solas Shader V3.10.zip",
+      "sha512": "f08349c5e0887c44b2163878ac4c0b40acb7712cbf8b7ff85f184a441123831c147beaeda4b2aa92f095e2c87ecb6803a5541b2673e0dd17fc49c4a0715dc6a7",
+      "status": "Solas Shader V3.10.zip selected=true fallback=false",
+      "progress": "PROBE PHASE 0.4 0.4 alive true true",
+      "index": 7,
+      "frameSHA256": {
+        "rig7a": "e5a41322257cabce96ef4095db083bc1b05630668aec34a91daf4d069365baba",
+        "rig7b": "b8509a37337c9bbc67471cb08487d758d36a00fd2133c26972f50315dc223f14",
+        "rig7c": "2dce5805e85e6ca21ce06585e76b54f49ff073ae27a09f86b57929304108a6d1"
+      },
+      "defaultDelta": {
+        "file": "Solas Shader V3.10.zip",
+        "sky": [
+          0.9,
+          20.0,
+          42.9,
+          91.7
+        ],
+        "ground": [
+          1.1,
+          19.6,
+          38.8,
+          69.1
+        ],
+        "mantaShadow": 0.8,
+        "lanternShadow": 0.9,
+        "control": 1.3,
+        "frameSHA256": {
+          "on7": "c3ba25d8440b67d6192fcaf0d49dae1d57531db1981e62f1af9bdafb83a935c0",
+          "off7": "18a05af6fb602a8fc8171e5961d941bda582d8687d0ae678912ad6177ab3298e"
+        }
+      },
+      "option": "SHADOW_ENTITIES=true",
+      "optionDelta": {
+        "file": "Solas Shader V3.10.zip",
+        "sky": [
+          0.8,
+          20.4,
+          39.3,
+          83.0
+        ],
+        "ground": [
+          1.8,
+          22.8,
+          44.5,
+          74.4
+        ],
+        "mantaShadow": 16.2,
+        "lanternShadow": 17.1,
+        "control": 11.9,
+        "frameSHA256": {
+          "on7": "0871ea32e2679cb472e001f87c6178e87c831350c1c24c46bba19736470c018c",
+          "off7": "37403fb4654c85e32dd9cf3e0abe93979ce71c12e532b27434648818960f891b"
+        }
+      }
+    }
+  ]
+}

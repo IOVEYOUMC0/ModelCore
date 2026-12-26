@@ -18,6 +18,30 @@ public final class ExtensionApiTest {
         check(service.models().size() == catalog.size(), "catalog snapshot");
         check(service.model("COURIER").orElseThrow().itemModel().equals("modelcore:courier"), "case-insensitive lookup");
         check(service.model("missing").isEmpty(), "missing model");
+        var box = new lab.modelcore.api.ModelDetails.Bounds(-1,0,-1,1,2,1);
+        var info = new lab.modelcore.api.ModelDetails("ray",java.util.Set.of("gui","world"),box,
+            "test","1.0",5,List.of(box));
+        var nativeInfo = new lab.modelcore.api.ModelDetails("native",java.util.Set.of("native_motion","world"),box,
+            "test","1.0",5,List.of(box));
+        var previews=catalog.previews(java.util.Map.of("courier",nativeInfo,"manta",info,"lantern",info));
+        check(previews.ids().equals(List.of("manta","lantern")) && previews.find("manta")==0 &&
+            previews.get(-1).id().equals("lantern"), "GUI indices use a filtered catalog");
+        check(catalog.previews(java.util.Map.of("courier",nativeInfo)).size()==0, "world-only catalog");
+        check(catalog.previews(java.util.Map.of())==catalog, "manual catalog keeps legacy preview");
+        check(service.modelsWith("native_motion").isEmpty() && service.nativeMotion("courier").isEmpty(),
+            "legacy catalog has no Native rig");
+        var rig = new ModelCoreService.NativeMotionInfo(3, 2, 2, 4, 48);
+        check(rig.interval(0)==2 && rig.interval(24)==2 && rig.interval(Math.nextUp(24.0))==4, "near LOD");
+        check(rig.interval(48)==4 && rig.interval(Math.nextUp(48.0))==0, "far LOD");
+        check(rig.updatesPerSecond(0)==20 && rig.updatesPerSecond(48)==10 &&
+            rig.updatesPerSecond(49)==0, "only moving entities contribute");
+        reject(() -> rig.interval(-1));
+        reject(() -> rig.interval(Double.NaN));
+        reject(() -> rig.interval(Double.POSITIVE_INFINITY));
+        reject(() -> new ModelCoreService.NativeMotionInfo(3,4,2,4,48));
+        reject(() -> new ModelCoreService.NativeMotionInfo(3,2,0,4,48));
+        reject(() -> new ModelCoreService.NativeMotionInfo(3,2,4,2,48));
+        reject(() -> new ModelCoreService.NativeMotionInfo(3,2,2,4,Double.NaN));
         try {
             service.models().add(new ModelInfo("x", "x", "modelcore:x", List.of(), 1));
             check(false, "catalog snapshot is mutable");

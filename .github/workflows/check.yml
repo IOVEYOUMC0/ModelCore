@@ -22,6 +22,8 @@ jobs:
           jar tf plugin/build/libs/ModelCore.jar | grep -Fx plugin.yml
           jar tf plugin/build/libs/ModelCore.jar | grep -Fx lab/modelcore/compiler/RayTile.class
           jar tf api/build/libs/ModelCore-API.jar | grep -Fx lab/modelcore/api/ModelDetails.class
+          jar tf api/build/libs/ModelCore-API.jar | grep -Fx lab/modelcore/api/NativeDisplay.class
+          jar tf plugin/build/libs/ModelCore.jar | grep -Fx lab/modelcore/compiler/NativeRig.class
           javap -classpath api/build/libs/ModelCore-API.jar lab.modelcore.api.ModelDetails
       - uses: actions/setup-python@v5
         with:

@@ -38,7 +38,7 @@ ModelCore 以 Minecraft 原版 Dialog 作为界面载体，以自定义字体、
 - 按模型选择 directional、ambient 或 emissive 光照策略。
 - 世界物品的显示上下文可使用独立旋转、平移和缩放覆盖。
 - 静态 Mesh 后端，以显式描述符把静止模型提交到普通光栅几何路径。
-- Native 静态后端，把可表示的轴对齐盒子折回真正的原版物品模型。
+- Native 后端将可表示的立方体导出为原版物品，实验性的刚体动画通过分组 ItemDisplay 播放。
 
 ### 模型与动画
 
@@ -119,9 +119,9 @@ ModelCore 不会读取任意连续的鼠标坐标。原版 Dialog 的悬停提�
 | CraftEngine | 可选集成，待真实服务器验证 |
 | 第三方核心着色器资源包 | 部分支持，可通过 Shader Composer 集成 |
 | Sodium | 尚未验证 |
-| Iris / 第三方光影 | 暂不支持世界空间模型渲染 |
+| Iris / 第三方光影 | Native 已在 8 个光影包实测。Ray 和 Mesh 依赖 ModelCore 核心程序 |
 
-> **注意：** 当前世界空间模型渲染仅面向 Minecraft 原版渲染管线，尚未适配 Iris 等第三方光影管线。
+> 实体阴影与半透明显示取决于光影包设置。参见 [Native 实机画面与设置对照](docs/compiler/JAVA7.md)。
 >
 > Shader Composer 用于解决资源包核心着色器之间的冲突，并不提供第三方光影兼容能力。
 
@@ -148,8 +148,8 @@ ModelCore 会扩展 Minecraft 核心着色器。对于修改相同着色器的�
 - 当前仅支持指定的 Minecraft 客户端版本。
 - 不保证与所有第三方核心着色器及光影兼容。
 - 部分高级动画特性尚未实现。
-- `mesh` 后端仍为实验性，只支持静态世界物品模型和连续八 lane 的 subgroup 环境。缺少扩展时资源包会安全编译，但 Mesh 载体不绘制；GUI 继续使用共享射线核心。
-- Native 后端支持静止盒子和 26.3 方块元素的 Euler 旋转，不能表示三角面、骨骼旋转缩放、剪切、动画和翻页贴图。
+- `mesh` 后端仍为实验性，只支持静态世界物品模型和连续八 lane 的 subgroup 环境。缺少扩展时 Mesh 载体不绘制。Java 目录的 GUI 预览仅展示带 `gui` 能力的模型。
+- Native 支持 26.3 立方体 Euler 旋转。设置 `native_motion: true` 可启用受限的刚体动画。三角面、剪切、翻页、自发光和动态缩放等无法保留的输入会收到诊断。
 - lightmap alpha 数据旁路是默认关闭的实验构建选项，仍需 OpenGL 与 Vulkan 客户端验证。
 - 新增模型及动画资源仍需要构建并加载资源包。
 - 生产转换与 `/modelcore convert` 使用内置 Java 编译器，不再要求 Python、NumPy、Pillow 或客户端 JAR。Python 仍作为可选参考实现；当前迁移边界见 [Java 编译器](docs/JAVA_COMPILER.md)。

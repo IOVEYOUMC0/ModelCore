@@ -9,6 +9,14 @@ api:
   # Fall back to no frustum culling above this extent in blocks.
   max-culling-extent: 128
 
+native-motion:
+  # Opt-in grouped vanilla items. These limits also respect the API entity caps above.
+  max-entities-per-model: 64
+  max-entities-total: 256
+  updates-per-second: 10
+  # Half frequency beyond half this distance. Suspend when no ready viewer is in range.
+  distance: 48
+
 # Optional /modelcore convert pipeline. The embedded Java compiler needs only the
 # ModelCore project directory; Python, NumPy, Pillow and a client JAR are not required.
 converter:
@@ -23,7 +31,7 @@ converter:
   jobs: 2
   memory-mb: 512
   ray-steps: 900
-  # Per-model content-addressed cache. Delete this directory to force recompilation.
+  # Model, wardrobe, Composer and archive cache. Delete to force recompilation.
   cache-directory: ".model-cache"
 
   # Direct child of plugins/ModelCore. Successful builds replace this folder.

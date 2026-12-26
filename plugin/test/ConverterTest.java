@@ -31,6 +31,10 @@ public final class ConverterTest {
 
             var request = PackPublisher.prepare(one, "https://example.org/models.zip", "Test", false);
             var next = PackPublisher.prepare(one, "https://example.org/models.zip", "Test", false);
+            check(PackPublisher.unchanged(request,next),"unchanged pack retains loaded state");
+            check(!PackPublisher.unchanged(request,PackPublisher.prepare(one,"https://example.org/v2.zip","Test",false)),
+                "new pack URL");
+            check(!PackPublisher.unchanged(request,PackPublisher.prepare(one,"","Test",false)),"external confirmation");
             check(!request.request().replace() && !request.id().equals(next.id()), "stack, fresh deployment id");
             check(PackPublisher.transition(next, PackState.SENT, request.id(), Status.SUCCESSFULLY_LOADED) == PackState.SENT,
                 "late success ignored");

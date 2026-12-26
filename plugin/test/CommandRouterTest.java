@@ -11,6 +11,8 @@ public final class CommandRouterTest {
         Set<String> visitorPermissions = Set.of(ModelCorePermissions.PREVIEW);
         List<String> root = ModelCoreCommand.rootNames(visitorPermissions::contains);
         check(root.contains("dialog") && root.contains("camera") && root.contains("help"), "public commands");
+        check(root.contains("info") && PreviewCommand.MODES.contains("info"), "model info and completion");
+        check(!ModelCoreCommand.rootNames(permission -> false).contains("info"), "info requires preview");
         check(!root.contains("world") && !root.contains("reload") && !root.contains("convert"),
             "restricted commands hidden");
         List<String> adminOnly = ModelCoreCommand.rootNames(Set.of(ModelCorePermissions.RELOAD)::contains);

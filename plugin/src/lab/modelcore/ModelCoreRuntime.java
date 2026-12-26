@@ -17,8 +17,8 @@ final class ModelCoreRuntime {
     ModelCoreRuntime(Plugin plugin) {
         this.plugin = plugin;
         packs = new PackPublisher(plugin);
-        world = new WorldPreview(plugin, packs);
         external = new ExternalDisplays(plugin, plugin.getConfig().getInt("api.max-displays-per-plugin", 256), packs);
+        world = new WorldPreview(plugin, packs, external.nativeDisplays);
     }
 
     void start(Catalog catalog) {
@@ -38,7 +38,7 @@ final class ModelCoreRuntime {
 
     void reload(ArtifactStore.Build build, PackPublisher.Delivery delivery) {
         var old = sessions();
-        var sessions = new PreviewSessions(plugin, build.catalog(), packs);
+        var sessions = new PreviewSessions(plugin, build.catalog().previews(build.details()), packs);
         var snapshot = ModelCoreServiceImpl.snapshot(build, sessions, external, packs);
         try {
             plugin.getServer().getPluginManager().registerEvents(sessions, plugin);
@@ -52,7 +52,8 @@ final class ModelCoreRuntime {
         retire(() -> packs.deploy(delivery));
         retire(old::unregister);
         retire(() -> world.clear(null));
-        retire(() -> external.migrate(build.catalog()));
+        retire(() -> external.nativeDisplays.clear(null));
+        retire(() -> external.migrate(build.catalog(),build.rigs().keySet()));
     }
 
     private void retire(Runnable action) {

@@ -78,12 +78,19 @@ final class WorldCommand {
             error(sender, "缩放范围为 " + WorldPreview.MIN_SCALE + " 到 " + (int) WorldPreview.MAX_SCALE + "。");
             return true;
         }
-        if (!world.place(player, model, clip, speed, scale)) {
-            error(sender, "每人最多放置 " + WorldPreview.LIMIT + " 个，先用 /modelcore world clear 清除。");
+        var rig=runtime.api().current().build().rigs().get(model.id());
+        try {
+            if (!world.place(player, model, clip, speed, scale,rig)) {
+                error(sender, "每人最多放置 " + WorldPreview.LIMIT + " 个，先用 /modelcore world clear 清除。");
+                return true;
+            }
+        } catch(IllegalStateException e) {
+            error(sender,"无法放置展示实体。"+e.getMessage());
             return true;
         }
         String name = clip < model.clips().size() ? model.clips().get(clip) : "动作 " + clip;
-        sender.sendMessage(Component.text("已放置 " + model.name() + "  ·  " + name, COPPER)
+        sender.sendMessage(Component.text("已放置 " + model.name() + "  ·  " + name+
+                (rig==null?"":"  ·  Native × "+rig.groups()), COPPER)
             .append(Component.text("    /modelcore world clear 移除", MINT)));
         return true;
     }

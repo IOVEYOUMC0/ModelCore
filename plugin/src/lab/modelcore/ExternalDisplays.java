@@ -21,6 +21,8 @@ final class ExternalDisplays implements Listener {
     private final Map<String, Set<UUID>> owned = new HashMap<>();
     private final Map<UUID, Handle> handles = new HashMap<>();
     private Catalog catalog;
+    private Set<String> grouped=Set.of();
+    final NativeDisplays nativeDisplays;
 
     ExternalDisplays(Plugin plugin, int limit, PackPublisher packs) {
         this.plugin = plugin;
@@ -28,13 +30,19 @@ final class ExternalDisplays implements Listener {
         total = plugin.getConfig().getInt("api.max-displays-total", 1024);
         if (limit < 1 || total < 1) throw new IllegalArgumentException("display limits must be positive");
         this.limit = limit;
+        nativeDisplays=new NativeDisplays(plugin,packs,this);
+    }
+
+    void checkCapacity(String owner,int count) {
+        if(handles.size()+nativeDisplays.size()+count>total ||
+            owned.getOrDefault(owner,Set.of()).size()+nativeDisplays.size(owner)+count>limit)
+            throw new IllegalStateException("ModelCore display budget exhausted");
     }
 
     WorldDisplay place(Plugin owner, Location location, Catalog.Model model, AnimationPlaybackImpl playback, float scale) {
         if (!owner.isEnabled()) throw new IllegalStateException("owner disabled");
         String name = owner.getName();
-        if (handles.size() >= total || owned.getOrDefault(name, Set.of()).size() >= limit)
-            throw new IllegalStateException("ModelCore display budget exhausted");
+        checkCapacity(name,1);
         ItemDisplay entity = location.getWorld().spawn(location, ItemDisplay.class, display -> {
             display.setVisibleByDefault(false);
             display.setPersistent(false);
@@ -69,16 +77,18 @@ final class ExternalDisplays implements Listener {
             Handle handle = handles.get(id);
             if (handle != null) handle.remove();
         }
-        return ids.size();
+        return ids.size()+nativeDisplays.clear(owner);
     }
 
     int clearAll() {
-        int count = handles.size();
+        int count = handles.size()+nativeDisplays.size();
         for (String owner : List.copyOf(owned.keySet())) clear(owner);
+        nativeDisplays.clear(null);
         return count;
     }
 
     void tick() {
+        nativeDisplays.tick();
         for (Handle h : handles.values()) {
             if (h.next == Long.MAX_VALUE || !h.entity.isValid() || h.entity.getWorld().getGameTime() < h.next) continue;
             try {
@@ -90,8 +100,10 @@ final class ExternalDisplays implements Listener {
         }
     }
 
-    void migrate(Catalog next) {
+    void migrate(Catalog next) { migrate(next,Set.of()); }
+    void migrate(Catalog next,Set<String> grouped) {
         catalog = next;
+        this.grouped=Set.copyOf(grouped);
         for (Handle h : List.copyOf(handles.values())) {
             try {
                 int index = next.find(h.model.id());
@@ -127,6 +139,7 @@ final class ExternalDisplays implements Listener {
     @EventHandler public void pluginDisabled(PluginDisableEvent event) { clear(event.getPlugin().getName()); }
     @EventHandler public void removed(EntityRemoveEvent event) {
         if (!(event.getEntity() instanceof ItemDisplay display)) return;
+        nativeDisplays.removed(display.getUniqueId());
         Handle h = handles.get(display.getUniqueId());
         if (h != null && !h.teleporting) forget(h.id);
     }
@@ -170,6 +183,7 @@ final class ExternalDisplays implements Listener {
         }
 
         private void set(Catalog.Model target, DisplayAnimation choice, long start) {
+            if(grouped.contains(target.id())) throw new IllegalArgumentException("Use placeNative for "+target.id());
             ApiBridge.animation(target, choice.animation());
             var world = display().getWorld();
             Catalog generation = catalog;

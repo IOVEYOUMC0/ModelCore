@@ -272,10 +272,30 @@ BetterModel 风格状态时，用不同 ID 和参数组分别调用导入器，�
 这样 BetterModel、CraftEngine 与 ModelCore 保持互相可选。第三方素材继续遵守各自许可证，不能在未取得兼容
 授权时作为 ModelCore 的 MIT 资源一同发布。
 
-此接口不改变渲染后端与 Iris 兼容级别中的后端限制。Mesh 仍为实验性后端，Native 仍是静态原版物品路线。
+### 动态 Native
+
+`modelsWith("vanilla_world")` 列出 Java 编译目录中可走原版物品管线的模型。
+`modelsWith("translucent_texture")` 标记 Native 贴图裁剪区域内含半透明像素的模型。
+这两项描述资源特征，服务端无法据此判断玩家当前使用的光影包或开关。
+`/modelcore info <模型ID>` 展示动作时长、管线要求、更新预算和相关设置提示。
+带报告的目录按 `gui` 能力筛选界面预览及补全，世界专用模型的 `openPreview` 返回 false。
+旧手动目录没有能力表，保留原来的预览行为。
+
+编译目录中带有 `native_motion` 能力的模型可以通过 `ModelCoreService.nativeMotion(id)` 查询
+分组数和距离更新预算，再用 `placeNative(owner, location, id, animation, scale)` 创建一个
+由多个非持久 ItemDisplay 组成的 `NativeDisplay`。同一刚体组共享一个实体，插件只按活动组
+更新变换，并在没有已加载资源包的观察者或超出距离 LOD 时暂停更新。`NativeDisplay` 支持
+动作切换、暂停、恢复、缩放、单玩家可见性和整体移除。任何分组实体被外部删除、目录重载或
+所属插件禁用时，整个组都会被清理。
+
+动态 Native 按实际 ItemDisplay 数量计入插件和全局配额。它仍然拒绝三角网格、发光或翻页
+材质、隐藏骨骼、镜像/剪切/非刚体缩放等无法由原版 ItemDisplay 保留的输入。`playback()` 和
+`place()` 对带分组轨迹的模型会给出诊断，调用方应使用 `placeNative()`。此接口不改变渲染
+后端与 Iris 兼容级别中的后端限制。Mesh 仍为实验性后端，动态 Native 仍是原版物品路线的
+实验能力。
 
 ## 验证范围
 
-API 值转换、载体标签、逻辑进度、参数校验、Paper 26.3 编译、Bukkit 服务注册和插件生命周期代码已做
-离线检查。本轮不宣称已经完成真实 Paper 服务端、Folia、CraftEngine 虚拟展示联动、Sodium、Iris 或
-Minecraft 客户端联调。
+已运行离线回归，并用独立调用方插件在 Purpur 26.3 上验证服务注册、播放、隐藏、实体回收、
+目录重载、调用方禁用和单客户端资源投递。见 [实机验证](compiler/JAVA7.md)。
+上游 Paper、Folia、CraftEngine 虚拟展示联动及多人压力仍未实测。

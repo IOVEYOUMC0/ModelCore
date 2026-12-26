@@ -31,7 +31,7 @@ per line. Commands are:
 
 ```text
 build   generate the pack, module, models.tsv, models-report.json and build.json
-native  export only gallery entries with backend=native and animation=static
+native  export vanilla items and rigid group parts for backend=native. Use build for server tracks
 check   verify protocol, ZIP/CRC, catalog consistency and receipt
 version print compiler and cache protocol version
 ```
@@ -42,7 +42,7 @@ the existing install, backup and rollback path.
 
 ## Current coverage
 
-The [coverage matrix](JAVA_COMPILER.md) and [measurements](compiler/RESULTS.md) document the migration against `e918e176`. See the [decoded comparison](compiler/equivalence.json) and [per-run benchmarks](compiler/benchmark.json) for machine-readable results.
+The [coverage matrix](JAVA_COMPILER.md) and [measurements](compiler/JAVA7.md) cover compiler `2.0.0-java-7` against local `94905038`. See [pixel analysis and JFR](compiler/JAVA6.md) and the [new benchmarks](compiler/benchmark-java7.json).
 
 | Reference | Java implementation | Remaining limits |
 |---|---|---|
@@ -53,16 +53,16 @@ The [coverage matrix](JAVA_COMPILER.md) and [measurements](compiler/RESULTS.md) 
 | Wardrobe | Body bindings, packed fixed-point poses, per-frame bounds and orientation | Cube geometry only, 96 cubes and 120 frames at most. Shear and reflection fail |
 | Ray | Primary v5 GPU backend. Static and moving groups, adaptive rigid and affine tracks, shared records, conservative clip trees | Retains internal faces. Layout and acceleration structure can differ from Python |
 | Mesh | Experimental static raster descriptors with triangle support | Requires appropriate shader and subgroup support |
-| Native | Static vanilla world geometry without a core shader override | No triangles, animation or emissive materials |
+| Native | Static vanilla world geometry plus an experimental Java rigid-motion exporter and `NativeDisplay` plugin API | Cubes only. Dynamic groups reject triangles, flipbooks, emissive materials, hidden bones, shear, reflections and non-rigid scales |
 
-The fitter checks decoded poses at dense sample times, authored knots, left limits and selected analytic extrema. Its default maximum displacement is 0.05 data units at the checked points. Finite sampling cannot guarantee a continuous error bound for arbitrary expressions.
+The fitter checks decoded poses at dense sample times, authored knots, left limits and selected Catmull-Rom and Bézier extrema. It uses additional nonuniform probes for expressions and layered curves and refines failing windows within the evaluation budget. It checks visibility, singularities and reflection signs. The default maximum displacement is 0.05 data units at the checked points. Finite sampling cannot guarantee a continuous error bound for arbitrary expressions. Adjacent windows can share endpoints when every encoded word matches.
 
 ## Transactions and threads
 
 Paper queues one conversion or reload at a time. Worker threads handle building, compression and file validation. The main thread handles the callback, file stamp check and publication. Cancellation is cooperative. Shutdown suppresses pending callbacks and cleans staging after workers exit. Time spent in blocking operations and GC can exceed the deadline.
 
-The build divides an estimated memory budget between at most 16 model workers. Admission checks cover file sizes, image dimensions before decoding, model complexity and sample counts. This does not isolate the server heap. Cache keys include compiler and protocol versions, Minecraft target, options, backend, ray steps and dependency hashes including absent sidecars. Entries are checksum-checked and replaced under a file lock. Limits are 24 MiB per entry, 256 MiB total, 512 entries and 30 days of inactivity. Cache hits still read inputs and rebuild clothing and packs.
+The build tracks estimated memory reservations across at most 16 model workers and the build coordinator. Admission checks cover file sizes, image dimensions before decoding, model complexity and sample counts. This does not isolate the server heap. ZIP output streams into staging files. Cache keys include compiler and protocol versions, Minecraft target, options, backend, ray steps and dependency hashes including absent sidecars. Wardrobe, standalone shader composition, module and pack archives have separate content keys. Entries are checksum-checked and replaced under a file lock. Limits are 24 MiB per entry, 256 MiB total, 512 entries and 30 days of inactivity. Cache hits still read inputs and verify artifacts. Unchanged pack content and delivery settings preserve the active player request and status.
 
 ## Regression checks
 
-Run `./gradlew check` with JDK 25 and public Maven repositories. Jupiter discovers regular tests and the standalone test launcher finds compiled test mains. The workflow also exercises the packaged CLI, Composer, plugin and API, then runs the Python reference and CPU differential checks. The optional desktop GL comparison needs local game assets and a compatible LWJGL runtime. No live Minecraft or Paper performance test was run.
+Run `./gradlew check` with JDK 25 and public Maven repositories. Jupiter discovers regular tests and the standalone launcher finds compiled test mains. The workflow also exercises the packaged CLI, Composer, plugin and API, then runs Python reference and CPU differential checks. Desktop GL comparison needs local game assets and a compatible LWJGL runtime. Local checks covered one player on Purpur, Native multi-entity playback and eight Iris shader packs. Upstream Paper, Ray/Mesh under shader replacement and multiplayer performance remain unverified.
