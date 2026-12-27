@@ -58,7 +58,7 @@ Ray 面向 GPU 射线求交和复杂动画，Mesh 是实验性的静态几何光
 - 渲染逻辑与模型资源解耦。
 - 多模型实例共享渲染核心。
 - 通过 Bukkit `ServicesManager` 向外部插件提供版本化目录、预览、物品载体和世界展示接口。
-- 可选的后台转换协调器，在 `/modelcore reload` 或 `/modelcore convert` 时生成、校验并热重载资源包制品。
+- 可选的后台转换协调器，在 `/modelcore admin reload` 或 `/modelcore admin convert` 时生成、校验并热重载资源包制品。
 
 ### Shader Composer
 
@@ -71,13 +71,19 @@ Ray 面向 GPU 射线求交和复杂动画，Mesh 是实验性的静态几何光
 - 支持编译验证、错误诊断及回滚。
 - 支持独立使用、自动注入及手动集成。
 
-### CraftEngine Integration
+### 世界展示与 CraftEngine
 
-提供可选的 CraftEngine 资源包工作流集成。
+世界预览、`place()` 和 `placeNative()` 共享插件 `config.yml` 顶层的 `display-transport` 设置。修改后重启服务端。
 
-通过 CraftEngine 的公开接口，将 ModelCore 的着色器及模型资源接入资源包构建流程。
+| 设置 | 启动时的选择 |
+| --- | --- |
+| `auto`（默认） | 优先通过已启用的 CraftEngine 发包，再尝试 Paper 发包。两者都无法初始化时使用 Bukkit 实体。 |
+| `packet` | 同样优先使用 CraftEngine。无法初始化发包接口时启动失败。 |
+| `bukkit` | 创建临时 Bukkit ItemDisplay，供需要世界实体查询或实体事件的插件使用。 |
 
-CraftEngine 并非本项目的强制依赖。
+发包模式只在客户端创建展示。目标区块须已加载，玩家收到区块、满足资源包和可见性条件后才会看到模型。
+外部插件可用 [`virtual()` 和展示句柄](docs/PLUGIN_API.md#代管世界展示) 管理模型。虚拟 UUID 无法从 Bukkit 世界查到实体。
+CraftEngine 还提供独立可选的资源包构建工作流。两种集成都不要求安装 ProtocolLib 或 PacketEvents。
 
 ## How It Works / 工作原理
 
@@ -112,9 +118,13 @@ ModelCore 不会读取任意连续的鼠标坐标。原版 Dialog 的悬停提�
 | --- | --- |
 | Minecraft 26.3 原版客户端 | 支持 |
 | Paper / Purpur 26.3 Dialog API | 服务端交互载体 |
+| Paper 26.2 OpenGL、26.4.1 Vulkan | 纯 Native 已用同版原版客户端单人自动化验证放置、动作姿态、移动、重载、隐藏、恢复和移除。预装资源包，经 API 确认 |
+| Paper 1.21.5 至 1.21.11 | Java 21 兼容构建，七个发行版分别通过无玩家发包编解码、宿主跟随、暂停恢复、同内容重载及清场。1.21.5 另测 Bukkit 实体。1.21.5 至 1.21.8 缺少文本图像或界面 API |
+| Paper 26.1.1、26.1.2、26.2、26.4、26.4.1 和 Purpur 26.3 | Java 25 默认构建，各版通过上述无玩家发包检查，26.4 另测 Bukkit 实体。26.1 只验证了客户端资源导出 |
+| Minecraft 1.21.5、1.21.8 | 原版单人自动化验证整模型、十部件姿态、翻页动画及删除。未联机验证连续插值 |
 | 原版 OpenGL 渲染 | 已验证 |
 | 原版 Vulkan 渲染 | 已验证 |
-| CraftEngine | 可选集成，待真实服务器验证 |
+| CraftEngine | 可选的资源包工作流和虚拟展示发包接口 |
 | 第三方核心着色器资源包 | 部分支持，可通过 Shader Composer 集成 |
 | Sodium | 尚未验证 |
 | Iris / 第三方光影 | Native 已在 8 个光影包实测。Ray 和 Mesh 依赖 ModelCore 核心程序 |
@@ -123,7 +133,7 @@ ModelCore 不会读取任意连续的鼠标坐标。原版 Dialog 的悬停提�
 >
 > Shader Composer 用于解决资源包核心着色器之间的冲突，并不提供第三方光影兼容能力。
 
-ModelCore 会扩展 Minecraft 核心着色器。对于修改相同着色器的第三方资源包，需要通过 Shader Composer 或手动方式进行合成。
+混合模式会扩展 Minecraft 核心着色器。对于修改相同着色器的第三方资源包，需要通过 Shader Composer 或手动方式进行合成。纯 Native 包不包含核心着色器。
 
 不保证任意第三方着色器均可自动合成。
 
@@ -147,10 +157,12 @@ ModelCore 会扩展 Minecraft 核心着色器。对于修改相同着色器的�
 - 不保证与所有第三方核心着色器及光影兼容。
 - 部分高级动画特性尚未实现。
 - `mesh` 后端仍为实验性，只支持静态世界物品模型和连续八 lane 的 subgroup 环境。缺少扩展时 Mesh 载体不绘制。Java 目录的 GUI 预览仅展示带 `gui` 能力的模型。
-- Native 支持 26.3 立方体 Euler 旋转。设置 `native_motion: true` 可启用受限的刚体动画。三角面、剪切、翻页、自发光和动态缩放等无法保留的输入会收到诊断。
+- Native 支持 26.3 立方体 Euler 旋转。设置 `native_motion: true` 可启用受限的刚体动画。支持外部 [PNG 动画侧车](MODEL_OPTIONS.md#外部-png-动画) 和可分解的正缩放。三角面、剪切、镜像和自发光会收到诊断。
 - lightmap alpha 数据旁路是默认关闭的实验构建选项，仍需 OpenGL 与 Vulkan 客户端验证。
 - 新增模型及动画资源仍需要构建并加载资源包。
-- 生产转换与 `/modelcore convert` 使用内置 Java 编译器，不再要求 Python、NumPy、Pillow 或客户端 JAR。Python 仍作为参考编译器和差分测试基线；当前迁移边界见 [Java 编译器](docs/JAVA_COMPILER.md)。
+- 生产转换与 `/modelcore admin convert` 使用内置 Java 编译器，不再要求 Python、NumPy、Pillow 或客户端 JAR。Python 仍作为参考编译器和差分测试基线；当前迁移边界见 [Java 编译器](docs/JAVA_COMPILER.md)。
+- `build-resource-pack.cmd` 默认调用 Java CLI。`build --profile native-only` 可生成不含 ModelCore 核心着色器的完整纯 Native 制品，旧 Python 命令仍保留为参考入口。
+- 默认目标为 26.3。纯 Native 覆盖 1.21.5 至 26.4.1 的 14 个正式版，按实际版本分别生成资源。Ray、Mesh 和 Shader Composer 仍限定 26.3。详见[版本、构建和展示上下文](docs/JAVA_COMPILER.md#native-的目标版本)。
 - 运行时参数受原版客户端可用数据通道限制。
 - 服务端不能获得任意连续的鼠标坐标。Dialog 悬停提示留在客户端，交互状态由工作室图标命中推算。
 - 低端 GPU 及不同硬件环境仍需进一步测试。

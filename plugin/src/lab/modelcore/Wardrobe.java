@@ -1,7 +1,7 @@
 package lab.modelcore;
 
-import static lab.modelcore.PreviewViews.COPPER;
-import static lab.modelcore.PreviewViews.MINT;
+import static lab.modelcore.ModelCoreCommand.COPPER;
+import static lab.modelcore.ModelCoreCommand.MINT;
 import static lab.modelcore.PreviewViews.button;
 import static lab.modelcore.PreviewViews.glyph;
 
@@ -13,7 +13,6 @@ import lab.modelcore.PreviewViews.Page;
 import lab.modelcore.PreviewViews.Target;
 import lab.modelcore.PreviewViews.View;
 import net.kyori.adventure.text.Component;
-import net.kyori.adventure.text.event.ClickEvent;
 import net.kyori.adventure.text.event.HoverEvent;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.format.ShadowColor;
@@ -133,14 +132,14 @@ final class Wardrobe {
     }
 
     private static Component jewel(Page page, Action action, String tip) {
-        return glyph("controls", "\uE110").clickEvent(ClickEvent.custom(page.bind(action)))
+        return glyph("controls", "\uE110").clickEvent(page.click(action))
             .hoverEvent(HoverEvent.showText(Component.text(tip, COPPER)));
     }
 
     static Component preview(PlayerHeadObjectContents.SkinSource player, Catalog catalog, Page page) {
         Look look = page.target().look();
         Catalog.Outfit outfit = catalog.outfit(page.index());
-        ClickEvent studio = ClickEvent.custom(page.bind(Action.CAMERA));
+        var studio = page.click(Action.CAMERA);
         Component gap = glyph("space", "\uE10E");
         // The shader expands the 8px player object. Keep its native advance
         // unchanged and put the three hitboxes on the line immediately below.

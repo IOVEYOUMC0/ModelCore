@@ -16,7 +16,7 @@ final class ModelCoreRuntime {
 
     ModelCoreRuntime(Plugin plugin) {
         this.plugin = plugin;
-        packs = new PackPublisher(plugin);
+        packs = new PackPublisher(plugin,DisplayPackets.open(plugin));
         external = new ExternalDisplays(plugin, plugin.getConfig().getInt("api.max-displays-per-plugin", 256), packs);
         world = new WorldPreview(plugin, packs, external.nativeDisplays);
     }
@@ -24,31 +24,41 @@ final class ModelCoreRuntime {
     void start(Catalog catalog) {
         var manager = plugin.getServer().getPluginManager();
         var sessions = new PreviewSessions(plugin, catalog, packs);
+        if (PreviewSessions.MISSING_API != null) plugin.getLogger().info(sessions.unavailable());
         api = new ModelCoreServiceImpl(ArtifactStore.Build.local(catalog), sessions, external, packs);
         manager.registerEvents(packs, plugin);
-        manager.registerEvents(sessions, plugin);
+        sessions.register();
         manager.registerEvents(world, plugin);
         manager.registerEvents(external, plugin);
         external.migrate(catalog);
-        ticker = plugin.getServer().getScheduler().runTaskTimer(plugin, () -> {
+        ticker = plugin.getServer().getScheduler().runTaskTimer(plugin, () -> tick(external, world, packs.virtual), 1, 1);
+    }
+
+    static void tick(ExternalDisplays external, WorldPreview world, PacketDisplays packets) {
+        // Resolve host movement before checking chunk visibility and choosing an animation LOD.
+        // The previously occupied chunk can already be unloaded when the host teleports.
+        external.updateAttachments();
+        try {
+            if (packets != null) packets.begin();
             external.tick();
             world.tick();
-        }, 1, 1);
+        } finally {
+            if (packets != null) packets.flush();
+        }
     }
 
     void reload(ArtifactStore.Build build, PackPublisher.Delivery delivery) {
         var previous=api.current().build();
+        // The disk install still runs, so a rebuild repairs damaged published files.
+        // Avoid retiring open previews and playback sessions on an identical deployment.
+        if (build.sameArtifacts(previous) && packs.unchanged(delivery)) return;
         var old = sessions();
-        var sessions = new PreviewSessions(plugin, build.catalog().previews(build.details()), packs);
+        var sessions = new PreviewSessions(plugin, build.catalog().previews(build.details()), packs,
+            build.module() == null || !build.module().nativeOnly());
         var snapshot = ModelCoreServiceImpl.snapshot(build, sessions, external, packs);
-        try {
-            plugin.getServer().getPluginManager().registerEvents(sessions, plugin);
-        } catch (RuntimeException | Error e) {
-            HandlerList.unregisterAll(sessions);
-            throw e;
-        }
+        sessions.register();
         api.publish(snapshot);
-        packs.metadata(build.details());
+        packs.metadata(build);
         // Past the commit point. Cleanup and individual network failures cannot roll back a visible generation.
         retire(() -> packs.deploy(delivery));
         retire(old::unregister);

@@ -2,13 +2,10 @@ package lab.modelcore;
 
 import java.util.List;
 import java.util.UUID;
-import org.bukkit.Bukkit;
 import org.bukkit.Color;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
-import org.bukkit.entity.Display;
-import org.bukkit.entity.ItemDisplay;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
@@ -16,11 +13,8 @@ import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.Plugin;
-import org.bukkit.util.Transformation;
-import org.joml.Quaternionf;
-import org.joml.Vector3f;
 
-/** Generic world demo: unsaved ItemDisplays that carry their owner. The entity tag is the only bookkeeping. */
+/** World previews share the same transport and pack gating as public API displays. */
 final class WorldPreview implements Listener {
     static final int LIMIT = 16;
     static final float MIN_SCALE = .1f, MAX_SCALE = 16;
@@ -42,7 +36,7 @@ final class WorldPreview implements Listener {
     private final Plugin plugin;
     private final NativeDisplays nativeDisplays;
     private static String previewKey(UUID player) { return "preview:"+player; }
-    private record Preview(UUID owner, ItemDisplay display, Catalog.Model model,
+    private record Preview(UUID owner, DisplayPart display, Catalog.Model model,
                            lab.modelcore.api.DisplayAnimation choice, long start, long next) {}
     private final java.util.Map<UUID, Preview> active = new java.util.HashMap<>();
 
@@ -73,6 +67,9 @@ final class WorldPreview implements Listener {
         double distance = 2 + Math.min(12, Math.max(1, model.blocks()) * scale);
         Location at = player.getLocation().add(-Math.sin(turn) * distance, 0, Math.cos(turn) * distance);
         at.setRotation(Location.normalizeYaw(player.getYaw() + 180), 0);
+        // Report an unavailable destination before creating a carrier or reserving a rig.
+        if (packs.virtual != null && !PacketDisplays.loaded(at))
+            throw new IllegalStateException("目标区块尚未加载，请靠近展示位置后重试。");
         long start = at.getWorld().getGameTime();
         WorldTag tag = WorldTag.at(at.getWorld().getGameTime(), clip, speed, WorldTag.LOOP);
         var choice = new lab.modelcore.api.DisplayAnimation(clip,
@@ -84,22 +81,20 @@ final class WorldPreview implements Listener {
             nativeDisplays.place(owner,plugin,at,model,rig,choice,scale);
             return true;
         }
-        ItemDisplay entity = at.getWorld().spawn(at, ItemDisplay.class, display -> {
-            display.setVisibleByDefault(false);
-            display.setPersistent(false);
-            display.getPersistentDataContainer().set(key, PersistentDataType.STRING, player.getUniqueId().toString());
-            display.setItemStack(item(model, tag));
-            display.setItemDisplayTransform(ItemDisplay.ItemDisplayTransform.NONE);
-            display.setBillboard(Display.Billboard.FIXED);
-            display.setTransformation(new Transformation(new Vector3f(), new Quaternionf(),
-                new Vector3f(scale), new Quaternionf()));
-            display.setViewRange(range(model.blocks(), scale));
-        });
-        long next = PlaybackMath.carrier(ApiBridge.animationInfo(model, clip), choice, start, start).next();
-        active.put(entity.getUniqueId(), new Preview(player.getUniqueId(), entity, model, choice, start, next));
-        packs.bounds(entity, model, scale);
-        packs.track(entity);
-        return true;
+        long next=PlaybackMath.carrier(ApiBridge.animationInfo(model,clip),choice,start,start).next();
+        var entity=packs.single(at,item(model,tag),scale,active::remove,display->
+            display.getPersistentDataContainer().set(key,PersistentDataType.STRING,player.getUniqueId().toString()));
+        try {
+            active.put(entity.getUniqueId(), new Preview(player.getUniqueId(), entity, model, choice, start, next));
+            packs.bounds(entity, model, scale);
+            packs.track(entity);
+            return true;
+        } catch(RuntimeException | Error error) {
+            active.remove(entity.getUniqueId());
+            packs.forget(entity.getUniqueId());
+            entity.remove();
+            throw error;
+        }
     }
 
     void tick() {
@@ -119,13 +114,17 @@ final class WorldPreview implements Listener {
         if (active.remove(id) != null) packs.forget(id);
     }
 
-    private List<ItemDisplay> displays(UUID owner) {
+    private List<DisplayPart> displays(UUID owner) {
         return active.values().stream().filter(p -> owner == null || owner.equals(p.owner)).map(Preview::display).toList();
     }
 
     int clear(UUID owner) {
-        List<ItemDisplay> found = displays(owner);
-        found.forEach(ItemDisplay::remove);
+        var found=displays(owner);
+        for(var part:found) {
+            active.remove(part.getUniqueId());
+            packs.forget(part.getUniqueId());
+            part.remove();
+        }
         return found.size()+nativeDisplays.clearPreviews(owner==null?null:previewKey(owner));
     }
 

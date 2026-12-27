@@ -94,12 +94,17 @@ final class CraftEngineShaders implements Listener {
 
     private synchronized void compose(Path pack, Conflict conflict, List<String> adapters, String libraries) throws IOException {
         last = null;
+        Module built = source.get();
+        if (built == null) built = Module.open(inside(MODULE));
+        if (built.nativeOnly()) {
+            log.info("ModelCore 纯 Native 制品不包含核心着色器，跳过 CraftEngine 合成");
+            return;
+        }
         List<String> texts = new ArrayList<>();
         for (String name : adapters) texts.add(Files.readString(inside(name)));
         Shaderc compiler = compiler(libraries);
         if (compiler == null && !libraries.isEmpty()) log.warning(libraries + " 里没有可用的 LWJGL，跳过编译验证");
-        Module built = source.get();
-        Composer composer = new Composer(built != null ? built : Module.open(inside(MODULE)), texts, compiler);
+        Composer composer = new Composer(built, texts, compiler);
         Plan plan = composer.inject(pack, conflict == Conflict.PARTIAL);
         if (!plan.ready()) {
             String text = "ModelCore 着色器没有写入资源包\n" + plan.report();

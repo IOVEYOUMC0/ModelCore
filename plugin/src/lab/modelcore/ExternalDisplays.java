@@ -8,9 +8,9 @@ import org.bukkit.entity.*;
 import org.bukkit.event.*;
 import org.bukkit.event.entity.EntityRemoveEvent;
 import org.bukkit.event.server.PluginDisableEvent;
+import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.plugin.Plugin;
 import org.bukkit.util.Transformation;
-import org.joml.Quaternionf;
 import org.joml.Vector3f;
 
 /** Entity identity and owner indexes are updated together, on the primary thread. */
@@ -20,6 +20,7 @@ final class ExternalDisplays implements Listener {
     private final Plugin plugin;
     private final Map<String, Set<UUID>> owned = new HashMap<>();
     private final Map<UUID, Handle> handles = new HashMap<>();
+    private final List<EntityBinding> followers = new ArrayList<>();
     private Catalog catalog;
     private Set<String> grouped=Set.of();
     final NativeDisplays nativeDisplays;
@@ -43,23 +44,20 @@ final class ExternalDisplays implements Listener {
         if (!owner.isEnabled()) throw new IllegalStateException("owner disabled");
         String name = owner.getName();
         checkCapacity(name,1);
-        ItemDisplay entity = location.getWorld().spawn(location, ItemDisplay.class, display -> {
-            display.setVisibleByDefault(false);
-            display.setPersistent(false);
-            display.setItemStack(playback.itemStack());
-            display.setItemDisplayTransform(ItemDisplay.ItemDisplayTransform.NONE);
-            display.setBillboard(Display.Billboard.FIXED);
-            display.setTransformation(new Transformation(new Vector3f(), new Quaternionf(),
-                new Vector3f(scale), new Quaternionf()));
-            display.setViewRange(WorldPreview.range(model.blocks(), scale));
-        });
-        if (!entity.isValid()) throw new IllegalStateException("display spawn cancelled");
-        Handle handle = new Handle(name, model, entity, playback);
-        handles.put(handle.id, handle);
-        owned.computeIfAbsent(name, ignored -> new HashSet<>()).add(handle.id);
-        packs.bounds(entity, model, scale);
-        packs.track(entity);
-        return handle;
+        var entity=packs.single(location,playback.itemStack(),scale,this::forget,display->{});
+        try {
+            if(!plugin.isEnabled() || !owner.isEnabled()) throw new IllegalStateException("Owner disabled");
+            Handle handle = new Handle(name, model, entity, playback);
+            handles.put(handle.id, handle);
+            owned.computeIfAbsent(name, ignored -> new HashSet<>()).add(handle.id);
+            packs.bounds(entity, model, scale);
+            packs.track(entity);
+            return handle;
+        } catch(RuntimeException | Error e) {
+            forget(entity.getUniqueId());
+            entity.remove();
+            throw e;
+        }
     }
 
     private void forget(UUID id) {
@@ -81,11 +79,34 @@ final class ExternalDisplays implements Listener {
     }
 
     int clearAll() {
+        followers.clear();
         int count = handles.size()+nativeDisplays.size();
         nativeDisplays.clear(null,NativeDisplay.Reason.SHUTDOWN);
         for (String owner : List.copyOf(owned.keySet())) clear(owner);
         nativeDisplays.clear(null);
         return count;
+    }
+
+    void follow(EntityBinding binding) { followers.add(binding); }
+
+    void updateAttachments() {
+        // Callbacks can add new bindings during a move or retirement. Visit those next tick.
+        for (int i = followers.size() - 1; i >= 0; --i) {
+            var binding = followers.get(i);
+            try {
+                if (binding.update()) continue;
+            } catch (RuntimeException | LinkageError error) {
+                plugin.getLogger().warning("Cannot follow entity: " + error);
+            }
+            int last = followers.size() - 1;
+            if (last < i) break; // disabled by a callback
+            if (i != last) followers.set(i, followers.get(last));
+            followers.remove(last);
+            try { binding.display.remove(); }
+            catch (RuntimeException | LinkageError error) {
+                plugin.getLogger().warning("Cannot remove attached display: " + error);
+            }
+        }
     }
 
     void tick() {
@@ -139,11 +160,16 @@ final class ExternalDisplays implements Listener {
 
     @EventHandler public void pluginDisabled(PluginDisableEvent event) {
         String name=event.getPlugin().getName();
+        if(packs.virtual!=null && name.equals("CraftEngine")) packs.virtual.craftEngineDisabled();
         nativeDisplays.clear(name,NativeDisplay.Reason.OWNER_DISABLED);
         clear(name);
     }
+    @EventHandler public void playerQuit(PlayerQuitEvent event) {
+        nativeDisplays.forgetViewer(event.getPlayer());
+    }
     @EventHandler(priority=EventPriority.MONITOR,ignoreCancelled=true)
     public void unloaded(org.bukkit.event.world.WorldUnloadEvent event) {
+        if(packs.virtual!=null) packs.virtual.unload(event.getWorld());
         nativeDisplays.unload(event.getWorld());
     }
     @EventHandler public void unloaded(org.bukkit.event.world.EntitiesUnloadEvent event) {
@@ -160,14 +186,14 @@ final class ExternalDisplays implements Listener {
     private final class Handle implements WorldDisplay {
         final String owner;
         final UUID id;
-        final ItemDisplay entity;
+        final DisplayPart entity;
         Catalog.Model model;
         AnimationPlaybackImpl playback;
         DisplayAnimation resume;
         long elapsed, next;
         boolean transformed, teleporting;
 
-        Handle(String owner, Catalog.Model model, ItemDisplay entity, AnimationPlaybackImpl playback) {
+        Handle(String owner, Catalog.Model model, DisplayPart entity, AnimationPlaybackImpl playback) {
             this.owner = owner;
             this.model = model;
             this.entity = entity;
@@ -177,12 +203,13 @@ final class ExternalDisplays implements Listener {
         }
 
         @Override public UUID entityId() { return id; }
+        @Override public boolean virtual() { requireMain(); return entity.real==null; }
         @Override public String modelId() { requireMain(); return model.id(); }
         @Override public boolean isAlive() {
             requireMain();
             return handles.get(id) == this && entity.isValid();
         }
-        private ItemDisplay display() {
+        private DisplayPart display() {
             if (!isAlive()) throw new IllegalStateException("ModelCore display retired");
             return entity;
         }
@@ -218,6 +245,8 @@ final class ExternalDisplays implements Listener {
             if (!transformed) packs.bounds(entity, model, entity.getTransformation().getScale().x);
         }
 
+        @Override public void playAnimation(String name) { requireMain(); play(ApiBridge.named(model,name)); }
+
         @Override public void play(DisplayAnimation choice) {
             set(model, choice, display().getWorld().getGameTime());
             resume = null;
@@ -246,9 +275,22 @@ final class ExternalDisplays implements Listener {
             resume = null;
         }
 
+        @Override public boolean move(Location location, int ticks) {
+            if (ticks < 0 || ticks > 59) throw new IllegalArgumentException("Expected 0..59 interpolation ticks");
+            location.checkFinite();
+            var part = display();
+            int previous = part.getTeleportDuration();
+            if (ticks == previous) return move(location);
+            part.setTeleportDuration(ticks);
+            boolean moved = false;
+            try { return moved = move(location); }
+            finally { if (!moved && isAlive()) part.setTeleportDuration(previous); }
+        }
+
         @Override public boolean move(Location location) {
-            ItemDisplay current = display();
+            DisplayPart current = display();
             var previousWorld = current.getWorld();
+            boolean upright = current.getPitch() == 0;
             long age = previousWorld.getGameTime() - playback.startedAt();
             teleporting = true;
             try {
@@ -257,6 +299,8 @@ final class ExternalDisplays implements Listener {
                 teleporting = false;
             }
             if (current.getWorld() == previousWorld) {
+                if (!transformed && upright != (current.getPitch() == 0))
+                    packs.bounds(current, model, current.getTransformation().getScale().x);
                 // Keep the carrier stack untouched. Its client clock is already
                 // valid in this world. If its scheduled correction is already
                 // due, apply it now instead of delaying the refresh by a tick.
@@ -276,12 +320,20 @@ final class ExternalDisplays implements Listener {
             if (ticks < 0 || !value.getTranslation().isFinite() || !value.getScale().isFinite()
                     || !value.getLeftRotation().isFinite() || !value.getRightRotation().isFinite())
                 throw new IllegalArgumentException("invalid transform");
-            display().setInterpolationDuration(ticks);
-            entity.setInterpolationDelay(0);
+            var current = display();
+            // START resets the client interpolation clock even when its value stays at zero.
+            // An explicit snap must still stop an in-flight transition to the same target.
+            if (current.getTransformation().equals(value)) {
+                if (ticks == 0 && current.getInterpolationDuration() != 0) current.setInterpolationDuration(0);
+                return;
+            }
+            current.setInterpolationDuration(ticks);
+            if (ticks > 0 || current.getInterpolationDelay() != 0) current.setInterpolationDelay(0);
             transformed = true;
             entity.setDisplayWidth(0);
             entity.setDisplayHeight(0);
-            entity.setTransformation(value);
+            entity.setTransformation(new Transformation(value.getTranslation(),value.getLeftRotation(),
+                value.getScale(),value.getRightRotation()));
             entity.setViewRange(WorldPreview.range(model.blocks(), value.getScale().length()));
         }
 

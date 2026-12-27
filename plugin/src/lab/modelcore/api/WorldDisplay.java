@@ -3,14 +3,21 @@ package lab.modelcore.api;
 import java.util.UUID;
 
 /**
- * A non-persistent world ItemDisplay created and tracked by ModelCore for an external plugin.
+ * A non-persistent world ItemDisplay tracked by ModelCore for an external plugin.
  *
  * <p>All operations except entityId() must run on the server's primary thread. The display is removed when its owner plugin
  * disables, ModelCore disables, the owner calls {@link ModelCoreService#clear(org.bukkit.plugin.Plugin)}, or its entity is
- * removed by another part of the server.
+ * unloaded. An externally removed Bukkit entity also invalidates its handle.
  */
-public interface WorldDisplay {
+public interface WorldDisplay extends ModelDisplay {
+    /** Stable client entity UUID. Only a physical display can be looked up through Bukkit. */
     UUID entityId();
+
+    @Override default java.util.List<UUID> entityIds() { return java.util.List.of(entityId()); }
+    @Override default double progress() { return playback().progress(); }
+
+    /** True when ModelCore manages this display directly through packets. */
+    default boolean virtual() { return false; }
 
     String modelId();
 
@@ -27,6 +34,9 @@ public interface WorldDisplay {
 
     /** Primary-thread controls. A cross-world teleport rebases the logical clock. */
     default boolean move(org.bukkit.Location location) { throw new UnsupportedOperationException(); }
+    @Override default boolean move(org.bukkit.Location location, int interpolationTicks) {
+        throw new UnsupportedOperationException();
+    }
     default void transform(org.bukkit.util.Transformation value, int ticks) { throw new UnsupportedOperationException(); }
     default void brightness(org.bukkit.entity.Display.Brightness value) { throw new UnsupportedOperationException(); }
     default void visible(org.bukkit.entity.Player viewer, boolean show) { throw new UnsupportedOperationException(); }

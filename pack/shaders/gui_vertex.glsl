@@ -15,7 +15,7 @@ float labLens;
 
 // Fixed large studio carriers use tag 44. Ordinary player objects and text never share it.
 bool labCameraTag(ivec3 tag){
-    return tag.r==44 && (tag.g&192)==128 && (tag.g&31)<24
+    return tag.r==44 && tag.g>=128 && tag.g<152
         && (tag.b&96)!=96 && (tag.b&31)<=16;
 }
 bool labCameraAnchor(ivec3 tag,ivec2 corner,bool player,out float yaw){
@@ -150,7 +150,8 @@ void labFindTile(){
     ivec2 size = textureSize(LAB_ATLAS, 0);
     if(all(equal(size,ivec2(64)))){
         ivec3 tag = ivec3(round(labColor.rgb*255.));
-        if(tag.r<41 || tag.r>43)return;
+        // Wardrobe.Look uses 41, PreviewCamera uses 44. labPlayerVertex checks the payload.
+        if(tag.r!=41 && tag.r!=44)return;
         // Only the exact face UVs of a player object. The vanilla hat stays untouched.
         vec2 face = labUv*8.-1.;
         ivec2 corner = ivec2(round(face));

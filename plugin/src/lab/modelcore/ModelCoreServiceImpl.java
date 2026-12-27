@@ -63,6 +63,15 @@ final class ModelCoreServiceImpl implements ModelCoreService {
             return details!=null && details.capabilities().contains(capability);
         }).toList();
     }
+    @Override public Optional<ModelImage> image(String id) {
+        var s=current();
+        int index=s.index(id);
+        if(index<0) return Optional.empty();
+        var model=s.models().get(index);
+        var details=s.build().details().get(model.id());
+        if(details!=null && !details.capabilities().contains("text_image")) return Optional.empty();
+        return Optional.of(new ModelImage(model));
+    }
     @Override public Optional<ModelInfo> modelForBackend(String id,String backend) {
         var s=current();
         int index="native".equals(backend)?s.nativeIndex(id):s.index(id);
@@ -86,10 +95,12 @@ final class ModelCoreServiceImpl implements ModelCoreService {
         var rig=s.build().rigs().get(key);
         if(rig==null) return Optional.empty();
         String version=s.build().rigVersions().get(key);
+        String context=s.build().module()!=null && lab.modelcore.pack.PackTarget.parse(s.build().module().client()).fixed()?"fixed":"none";
         var parts=java.util.stream.IntStream.range(0,rig.groups()).mapToObj(i->
             new NativeSampler.Part("modelcore:"+lab.modelcore.compiler.NativeRig.path(key,i),rig.cubes(i))).toList();
         return Optional.of(new NativeSampler() {
             public String version() { return version; }
+            public String itemDisplayContext() { return context; }
             public List<Part> parts() { return parts; }
             public boolean changes(int clip,int part) { return rig.changes(clip,part); }
             public void sample(int clip,int part,double phase,float[] dst) {
@@ -98,6 +109,28 @@ final class ModelCoreServiceImpl implements ModelCoreService {
             }
         });
     }
+    @Override public ModelDisplay attach(Plugin owner, org.bukkit.entity.Entity source, String id,
+                                         ModelDisplay.Renderer renderer, DisplayAnimation animation,
+                                         float scale, EntityAttachment attachment) {
+        ExternalDisplays.requireMain();
+        if (!source.isValid()) throw new IllegalArgumentException("Attachment source is not valid");
+        var start = EntityBinding.position(source.getLocation(), attachment);
+        start.checkFinite();
+        if (!PacketDisplays.loaded(start)) throw new IllegalArgumentException("Attachment needs a loaded chunk");
+        var displays = current().displays();
+        var display = display(owner, start, id, renderer, animation, scale);
+        try {
+            if (!source.isValid() || source.getWorld() != start.getWorld() || !display.isAlive())
+                throw new IllegalStateException("Attachment source or display lost during placement");
+            displays.follow(new EntityBinding(source, attachment, start, display));
+            return display;
+        } catch (RuntimeException | Error failure) {
+            try { display.remove(); }
+            catch (RuntimeException | LinkageError cleanup) { failure.addSuppressed(cleanup); }
+            throw failure;
+        }
+    }
+
     @Override public NativeDisplay placeNative(Plugin owner,Location at,String id,DisplayAnimation animation,float scale) {
         ExternalDisplays.requireMain();
         var s=current();
@@ -123,7 +156,7 @@ final class ModelCoreServiceImpl implements ModelCoreService {
 
     @Override public Optional<ShaderModule> shaderModule() {
         var build = current().build();
-        return build.module() == null ? Optional.empty() :
+        return build.module() == null || build.module().nativeOnly() ? Optional.empty() :
             Optional.of(new ShaderModule(build.pack().hash(), build.module()));
     }
 
@@ -147,7 +180,7 @@ final class ModelCoreServiceImpl implements ModelCoreService {
         Catalog.Model model = s.find(modelId);
         ApiBridge.animation(model, animation);
         int preview = s.sessions().catalog().find(model.id());
-        if (preview < 0) return false;
+        if (preview < 0 || !s.sessions().supports(View.DIALOG)) return false;
         if (!player.isOnline() || !player.hasPermission(ModelCorePermissions.PREVIEW) || !s.packs().ready(player)) return false;
         s.sessions().show(player, new Target(View.DIALOG, preview).play(animation));
         return true;

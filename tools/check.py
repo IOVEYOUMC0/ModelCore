@@ -113,7 +113,7 @@ def main():
             continue
         if reason:
             skipped.append((name, reason))
-    skipped.append(("Java 测试", "由 composer/build.ps1 和 plugin/build.ps1 编译时执行，这里不运行"))
+    skipped.append(("Java 测试", "由 Gradle check 统一执行，这里不运行"))
     for name, trace in problems:
         print(f"\n失败  {name}\n{trace.rstrip()}")
     print()

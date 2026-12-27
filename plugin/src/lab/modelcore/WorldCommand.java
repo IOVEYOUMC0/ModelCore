@@ -1,11 +1,10 @@
 package lab.modelcore;
 
-import static lab.modelcore.PreviewViews.COPPER;
-import static lab.modelcore.PreviewViews.MINT;
+import static lab.modelcore.ModelCoreCommand.COPPER;
+import static lab.modelcore.ModelCoreCommand.MINT;
 
 import java.util.List;
 import java.util.Locale;
-import java.util.stream.Stream;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.command.CommandSender;
@@ -27,17 +26,14 @@ final class WorldCommand {
     boolean execute(CommandSender sender, String[] args) {
         Catalog catalog = runtime.catalog();
         WorldPreview world = runtime.world();
-        if (args.length < 2 || args.length > 5) {
-            help(sender);
-            return true;
-        }
         if (!sender.hasPermission(ModelCorePermissions.WORLD)) {
             error(sender, "没有使用世界预览的权限。");
             return true;
         }
-        if (args[1].equalsIgnoreCase("clear") && args.length <= 3) {
-            boolean all = args.length == 3 && args[2].equalsIgnoreCase("all");
-            if (args.length == 3 && !all || !all && !(sender instanceof Player)) {
+        // The action is distinct from the model ID. "place clear all" can name a model and clip.
+        if (args.length > 0 && args[0].equalsIgnoreCase("clear")) {
+            boolean all = args.length == 2 && args[1].equalsIgnoreCase("all");
+            if (!all && (args.length != 1 || !(sender instanceof Player))) {
                 help(sender);
                 return true;
             }
@@ -47,6 +43,10 @@ final class WorldCommand {
             }
             int count = world.clear(all ? null : ((Player) sender).getUniqueId());
             sender.sendMessage(Component.text("已移除 " + count + " 个世界预览。", MINT));
+            return true;
+        }
+        if (args.length < 2 || args.length > 5 || !args[0].equalsIgnoreCase("place")) {
+            help(sender);
             return true;
         }
         if (!(sender instanceof Player player)) {
@@ -59,7 +59,7 @@ final class WorldCommand {
         }
         int index = catalog.find(args[1]);
         if (index < 0) {
-            error(sender, "没有这个模型。输入 /modelcore list 查看可用 ID。");
+            error(sender, "没有这个模型。输入 /modelcore catalog list 查看可用 ID。");
             return true;
         }
         Catalog.Model model = catalog.get(index);
@@ -84,7 +84,7 @@ final class WorldCommand {
                 error(sender, "每人最多放置 " + WorldPreview.LIMIT + " 个，先用 /modelcore world clear 清除。");
                 return true;
             }
-        } catch(IllegalStateException e) {
+        } catch(IllegalArgumentException | IllegalStateException e) {
             error(sender,"无法放置展示实体。"+e.getMessage());
             return true;
         }
@@ -104,7 +104,7 @@ final class WorldCommand {
     void help(CommandSender sender) {
         if (!sender.hasPermission(ModelCorePermissions.WORLD)) return;
         if (sender instanceof Player) {
-            sender.sendMessage(Component.text("/modelcore world <模型ID> [动作] [速度] [缩放]    在面前放置模型", MINT));
+            sender.sendMessage(Component.text("/modelcore world place <模型ID> [动作] [速度] [缩放]    在面前放置模型", MINT));
             sender.sendMessage(Component.text("/modelcore world clear    移除自己放置的模型", MINT));
         } else {
             sender.sendMessage(Component.text("/modelcore world clear all    移除全部世界模型", MINT));
@@ -114,13 +114,12 @@ final class WorldCommand {
     List<String> complete(CommandSender sender, String[] args) {
         if (!sender.hasPermission(ModelCorePermissions.WORLD) || args.length < 2) return List.of();
         Catalog catalog = runtime.catalog();
-        boolean clear = args[1].equalsIgnoreCase("clear");
+        boolean clear = args[0].equalsIgnoreCase("clear");
         List<String> choices;
-        if (args.length == 3 && clear) {
+        if (args.length == 2 && clear) {
             choices = sender.hasPermission(ModelCorePermissions.WORLD_CLEAR_ALL) ? List.of("all") : List.of();
         } else if (args.length == 2) {
-            choices = Stream.concat(sender instanceof Player ? catalog.ids().stream() : Stream.empty(),
-                Stream.of("clear")).toList();
+            choices = sender instanceof Player ? catalog.ids() : List.of();
         } else if (clear || !(sender instanceof Player)) return List.of();
         else choices = switch (args.length) {
             case 3 -> PreviewCommand.clipChoices(catalog, args[1]);

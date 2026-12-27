@@ -1,6 +1,11 @@
+# Restart to change the world display transport.
+# auto: CraftEngine packets, then Paper packets, then Bukkit on incompatible servers.
+# packet: require packets, using CraftEngine when available. bukkit: force real entities.
+display-transport: auto
+
 # Configuration for the optional public plugin API.
 api:
-  # Maximum non-persistent ItemDisplays owned by one external plugin through
+  # Maximum display parts (virtual or physical) owned by one external plugin through
   # ModelCoreService.place(...). Entities removed with WorldDisplay.remove(),
   # ModelCoreService.clear(plugin), or automatically when the plugin disables do
   # not count toward the limit.
@@ -36,6 +41,11 @@ converter:
   jobs: 2
   memory-mb: 512
   ray-steps: 900
+  # mixed keeps Ray/Mesh/Native together. native-only rejects non-Native models
+  # and emits a package without ModelCore core shaders.
+  profile: mixed
+  # Match the server and client. Other targets require native-only.
+  target: "26.3"
   # Model, wardrobe, Composer and archive cache. Delete to force recompilation.
   cache-directory: ".model-cache"
 

@@ -1,10 +1,14 @@
+def paperBaseline = providers.gradleProperty('paperBaseline').getOrElse('26.3')
+if (!(paperBaseline in ['26.3', '1.21.11']))
+    throw new GradleException('paperBaseline must be 26.3 or 1.21.11')
+def java21Paper = paperBaseline == '1.21.11'
 subprojects {
     apply plugin: 'java-library'
     sourceSets.main.java.srcDirs = ['src']
     sourceSets.test.java.srcDirs = ['test']
     tasks.withType(JavaCompile).configureEach {
         options.encoding = 'UTF-8'
-        options.release = project.name in ['modelcore-plugin','modelcore-api'] ? 25 : 21
+        options.release = !java21Paper && project.name in ['modelcore-plugin','modelcore-api'] ? 25 : 21
         options.compilerArgs += ['-proc:none']
     }
     tasks.withType(AbstractArchiveTask).configureEach {
@@ -55,9 +59,11 @@ def paper = { p ->
     p.repositories { mavenCentral(); maven { url = 'https://repo.papermc.io/repository/maven-public/' } }
     def local = p.findProperty('paperLibs')
     if (local) return p.fileTree(dir:rootProject.file(local), include:'**/*.jar')
-    'io.papermc.paper:paper-api:26.3.build.175-stable'
+    def version = p.findProperty('paperApiVersion') ?: (java21Paper ? '1.21.11-R0.1-SNAPSHOT' : '26.3.build.175-stable')
+    'io.papermc.paper:paper-api:' + version
 }
 project(':modelcore-api') {
+    if (java21Paper) layout.buildDirectory = file('build/paper-1.21.11')
     sourceSets.main.java.srcDirs = ['../plugin/src']
     sourceSets.main.java.include 'lab/modelcore/api/**'
     jar { archiveFileName = 'ModelCore-API.jar' }
@@ -67,6 +73,8 @@ project(':modelcore-api') {
     }
 }
 project(':modelcore-plugin') {
+    if (java21Paper) layout.buildDirectory = file('build/paper-1.21.11')
+    test { systemProperty 'modelcore.paperBaseline', paperBaseline }
     sourceSets.main.java.exclude 'lab/modelcore/api/**'
     sourceSets { stubs { java.srcDirs = ['stubs'] } }
     dependencies {
@@ -89,8 +97,17 @@ project(':modelcore-plugin') {
         testRuntimeOnly 'net.momirealms:craft-engine-bukkit:26.12'
         testRuntimeOnly 'com.google.jimfs:jimfs:1.3.1'
     }
-    processResources { from('src') { include '*.yml' } }
-    jar { archiveFileName = 'ModelCore.jar' }
+    processResources {
+        from('src') { include '*.yml' }
+        if (java21Paper) filesMatching('plugin.yml') {
+            // Build against 1.21.11 for the optional UI. Native worlds also run without Dialog.
+            filter { line -> line.startsWith('api-version:') ? "api-version: '1.21.5'" : line }
+        }
+    }
+    jar {
+        archiveFileName = 'ModelCore.jar'
+        if (java21Paper) manifest { attributes 'paperweight-mappings-namespace': 'mojang' }
+    }
 }
 
 [project(':modelcore-cli'), project(':modelcore-plugin')].each { target ->

@@ -49,7 +49,7 @@ java -jar cli/build/libs/ModelCore-CLI.jar native --project PROJECT --output bui
 
 `build` 生成插件所需的报告、目录、模块、完整包和回执。插件内置转换器也可直接读取上述项目。完整包包含 ModelCore 的核心程序。需要完全不带核心程序的客户端资源时，用同一组输入的 `native` 命令生成独立 ZIP，交给外部资源包管理器，在成功加载对应版本后确认。独立 ZIP 不含服务端轨迹，不可直接覆盖完整目录中的 ZIP 或沿用完整包的 HTTP 摘要。实测另加了一个 16×16 四档 alpha 测试模型，因此下文体积和实体数包括这个测试项。
 
-通过 `/modelcore info manta` 查看能力和更新估算，`/modelcore world manta idle` 在世界预览。插件调用方可使用 [服务 API](../PLUGIN_API.md) 的 `modelsWith("vanilla_world")` 和 `nativeMotion(id)` 选择模型。带分组的模型经 `placeNative` 放置，保存返回的 `NativeDisplay` 实例，以便暂停、恢复、切换动作、缩放、按玩家隐藏和回收。
+通过 `/modelcore catalog info manta` 查看能力和更新估算，`/modelcore world place manta idle` 在世界预览。插件调用方可使用 [服务 API](../PLUGIN_API.md) 的 `modelsWith("vanilla_world")` 和 `nativeMotion(id)` 选择模型。带分组的模型经 `placeNative` 放置，保存返回的 `NativeDisplay` 实例，以便暂停、恢复、切换动作、缩放、按玩家隐藏和回收。
 
 | 模型 | 立方体 | 实体 / 活动实体 | 当前 idle 导出时间点 | 距离 ≤24 格时更新/秒 | 24–48 格时更新/秒 |
 |---|---:|---:|---:|---:|---:|

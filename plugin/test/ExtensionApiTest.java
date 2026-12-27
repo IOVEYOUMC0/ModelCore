@@ -6,6 +6,7 @@ import lab.modelcore.api.AnimationInfo;
 import lab.modelcore.api.DisplayAnimation;
 import lab.modelcore.api.ModelInfo;
 import lab.modelcore.api.ModelCoreService;
+import lab.modelcore.compiler.NativeMotion;
 
 /** Exercises the public API's immutable catalog and carrier-tag conversion without a running server. */
 public final class ExtensionApiTest {
@@ -15,8 +16,13 @@ public final class ExtensionApiTest {
         Catalog catalog = Catalog.load(Path.of("missing-extension-api-catalog.tsv"), ignored -> { });
         ModelCoreService service = new ModelCoreServiceImpl(catalog, null, null);
         check(service.apiVersion() == ModelCoreService.API_VERSION, "API version");
+        check(java.util.Arrays.stream(ModelCoreService.class.getMethods())
+            .anyMatch(method -> method.getName().equals("renderItem")), "render item API");
         check(service.models().size() == catalog.size(), "catalog snapshot");
         check(service.model("COURIER").orElseThrow().itemModel().equals("modelcore:courier"), "case-insensitive lookup");
+        check(service.image("COURIER").orElseThrow().placeholder().equals("<image:modelcore:item/courier>"),
+            "model image lookup");
+        check(service.image("missing").isEmpty(), "missing model image");
         check(service.model("missing").isEmpty(), "missing model");
         var box = new lab.modelcore.api.ModelDetails.Bounds(-1,0,-1,1,2,1);
         var info = new lab.modelcore.api.ModelDetails("ray",java.util.Set.of("gui","world"),box,
@@ -39,6 +45,13 @@ public final class ExtensionApiTest {
         check(NativeDisplays.band(49,48,2,far)==far && NativeDisplays.band(49,48,2,asleep)==asleep,"sleep hysteresis");
         check(NativeDisplays.interval(2,8,.001,30,.001)==8 &&
             NativeDisplays.interval(2,8,.001,1,.001)==2 && NativeDisplays.interval(2,8,0,30,.001)==2,"adaptive bound");
+        check(NativeDisplays.deadlineAfterMove(42,10)==42 &&
+            NativeDisplays.deadlineAfterMove(8,10)==10 &&
+            NativeDisplays.deadlineAfterMove(Long.MAX_VALUE,10)==Long.MAX_VALUE,
+            "moving a display preserves its animation deadline");
+        check(NativeDisplays.initialDeadline(NativeMotion.Policy.defaults(),100,0)==102 &&
+            NativeDisplays.initialDeadline(NativeMotion.Policy.defaults(),100,5)==105,
+            "native sampling starts on the configured cadence");
         var identity=new float[]{0,0,0,0,0,0,1,1,1,1};
         var opposite=identity.clone();
         opposite[6]=-1;
@@ -118,6 +131,10 @@ public final class ExtensionApiTest {
         PlaybackMath.State doubled = PlaybackMath.at(two, new DisplayAnimation(0,
             DisplayAnimation.Speed.DOUBLE, DisplayAnimation.Playback.LOOP, 0), 0, 10);
         check(doubled.progress() == .5, "speed-scaled progress");
+        AnimationInfo shortLoop = new AnimationInfo(0, "short", .2, DisplayAnimation.Playback.LOOP);
+        check(PlaybackMath.at(shortLoop, DisplayAnimation.looping(0), 100, 102).progress() == .5 &&
+            PlaybackMath.at(shortLoop, DisplayAnimation.looping(0), 100, 104).progress() == 0,
+            "short Native loop reaches its endpoint and peak on cadence");
         PlaybackMath.State stationary = PlaybackMath.at(two, DisplayAnimation.paused(0, .25), 0, 10_000);
         check(stationary.progress() == .25 && stationary.elapsedSeconds() == .5 && !stationary.finished(),
             "paused progress");

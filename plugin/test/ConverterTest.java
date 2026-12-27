@@ -19,6 +19,8 @@ public final class ConverterTest {
             checkFlight(root);
             checkDisableDuringBuild(root);
             checkJavaBuild(root);
+            checkShortDuration(root);
+            checkNativeOnlyProfile(root);
             checkNativeVariant(root);
             Path first = root.resolve(".converter-first");
             artifacts(first, "first");
@@ -180,6 +182,51 @@ public final class ConverterTest {
             float[] v=new float[10];
             sample.sample(0,0,.25,v);
             check(v[7]==1 && v[8]==1 && v[9]==1 && Float.isFinite(v[0]),"snapshot outlives service");
+        }
+    }
+
+    private static void checkShortDuration(Path root) throws Exception {
+        Path project=Files.createDirectory(root.resolve("short-duration"));
+        Files.createDirectory(project.resolve("pack"));
+        Files.createDirectory(project.resolve("examples"));
+        Files.copy(Path.of("examples/manta.bbmodel"),project.resolve("examples/manta.bbmodel"));
+        for (String backend : new String[]{"ray","native"}) {
+            Path gallery=project.resolve("pack/gallery.json");
+            Files.writeString(gallery,"[{\"file\":\"examples/manta.bbmodel\",\"id\":\"manta\",\"name\":\"Manta\",\"animation\":\"idle\",\"duration\":0.35,\"backend\":\""+backend+"\""+
+                (backend.equals("native")?",\"native_motion\":true":"")+"}]",StandardCharsets.UTF_8);
+            Path output=project.resolve(backend);
+            var options=new lab.modelcore.pack.PackBuilder.Options(1,900,java.time.Duration.ofSeconds(90),256L<<20,root.resolve("short-cache-"+backend));
+            lab.modelcore.pack.PackBuilder.build(project,output,options,null);
+            String tsv=Files.readString(output.resolve("models.tsv"));
+            check(tsv.contains("0.349956255"),backend+" keeps round-trippable playback seconds");
+            var build=ArtifactStore.validate(output);
+            check(build.catalog().get(0).motions().get(0).seconds() > .34995625 &&
+                build.catalog().get(0).motions().get(0).seconds() < .34995626,
+                backend+" strict artifact validation");
+        }
+    }
+
+    private static void checkNativeOnlyProfile(Path root) throws Exception {
+        Path project=Files.createDirectory(root.resolve("native-only-profile"));
+        Files.createDirectory(project.resolve("pack"));
+        Files.createDirectory(project.resolve("examples"));
+        Files.copy(Path.of("examples/lantern.bbmodel"),project.resolve("examples/lantern.bbmodel"));
+        Files.writeString(project.resolve("pack/gallery.json"),
+            "[{\"file\":\"examples/lantern.bbmodel\",\"id\":\"lantern\",\"name\":\"Lantern\",\"animation\":\"static\",\"backend\":\"native\"}]",
+            StandardCharsets.UTF_8);
+        Path output=project.resolve("generated");
+        var options=new lab.modelcore.pack.PackBuilder.Options(1,900,java.time.Duration.ofSeconds(90),256L<<20,
+            root.resolve("native-only-cache"),lab.modelcore.pack.PackBuilder.Profile.NATIVE_ONLY);
+        lab.modelcore.pack.PackBuilder.build(project,output,options,null);
+        var build=ArtifactStore.validate(output);
+        check(build.module()!=null && build.details().get("lantern").backend().equals("native"),
+            "native-only profile remains a valid plugin artifact");
+        var api=new ModelCoreServiceImpl(build,null,null,null);
+        check(api.shaderModule().isEmpty(),"native-only profile does not expose a shader module");
+        api.close();
+        try (var zip=new java.util.zip.ZipFile(output.resolve("ModelCore.zip").toFile())) {
+            check(zip.stream().noneMatch(e -> e.getName().contains("shaders/")),
+                "native-only package excludes shader resources");
         }
     }
 

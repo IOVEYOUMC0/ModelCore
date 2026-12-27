@@ -7,6 +7,7 @@ import java.util.*;
 import java.util.concurrent.*;
 import java.util.function.Consumer;
 import lab.modelcore.pack.PackBuilder;
+import lab.modelcore.pack.PackTarget;
 import org.bukkit.plugin.Plugin;
 
 /** A single flight covers the worker, pending main-thread callback, installation and runtime commit. */
@@ -48,20 +49,38 @@ final class ConverterService {
             Math.max(1, Runtime.getRuntime().availableProcessors() / 2))), 1, 16);
         long memory = Math.clamp(config.getLong("converter.memory-mb", 512), 64, 65536);
         int raySteps = Math.clamp(config.getInt("converter.ray-steps", 900), 900, 8192);
+        PackBuilder.Profile profile;
+        try {
+            profile = PackBuilder.Profile.valueOf(config.getString("converter.profile", "mixed").trim()
+                .replace('-', '_').toUpperCase(java.util.Locale.ROOT));
+        } catch (IllegalArgumentException error) {
+            callback.accept(new Result(null, null, "converter.profile 仅支持 mixed 或 native-only。"));
+            return;
+        }
         if (convert && (!config.getBoolean("converter.enabled") || root == null)) {
             callback.accept(new Result(null, null, "请先配置并开启 converter。"));
             return;
         }
+        String client=config.getString("converter.target", "26.3").strip();
+        String server=plugin.getServer().getMinecraftVersion();
         Path cache=ModelCoreStorage.resolve(data,config.getString("converter.cache-directory",".model-cache"));
         submit(staging, () -> {
+            if (!convert && !Files.isDirectory(existing)) return ArtifactStore.Build.manual(existing);
+            var target=target(client,server);
             if (convert) {
                 build(staging, root, new PackBuilder.Options(jobs, raySteps, Duration.ofSeconds(timeout),
-                    memory << 20, cache));
-                return ArtifactStore.validate(staging);
+                    memory << 20, cache, profile, target));
+                return ArtifactStore.validate(staging,target);
             }
-            if (Files.isDirectory(existing)) return ArtifactStore.validate(existing);
-            return ArtifactStore.Build.manual(existing);
+            return ArtifactStore.validate(existing,target);
         }, callback);
+    }
+
+    static PackTarget target(String client,String server) {
+        var target=PackTarget.parse(client);
+        if(!server.equals(client))
+            throw new IllegalArgumentException("converter.target 为 "+client+"，当前服务端为 "+server+"，请使用同版本资源包。");
+        return target;
     }
 
     synchronized void submit(Path staging, Callable<ArtifactStore.Build> operation, Consumer<Result> callback) {

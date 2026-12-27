@@ -1,5 +1,8 @@
 package lab.modelcore;
 
+import static lab.modelcore.ModelCoreCommand.COPPER;
+import static lab.modelcore.ModelCoreCommand.MINT;
+
 import io.papermc.paper.dialog.Dialog;
 import io.papermc.paper.registry.data.dialog.ActionButton;
 import io.papermc.paper.registry.data.dialog.DialogBase;
@@ -10,6 +13,7 @@ import java.util.EnumSet;
 import java.util.List;
 import java.util.UUID;
 import net.kyori.adventure.key.Key;
+import net.kyori.adventure.nbt.api.BinaryTagHolder;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.event.ClickEvent;
 import net.kyori.adventure.text.event.HoverEvent;
@@ -26,8 +30,6 @@ import org.bukkit.inventory.InventoryHolder;
 import org.bukkit.inventory.ItemStack;
 
 final class PreviewViews {
-    static final TextColor COPPER = TextColor.color(0xFFC78D);
-    static final TextColor MINT = TextColor.color(0x9CE2D2);
     static final String NAMESPACE = "modelcore";
     // Carrier types stored in the red channel.
     static final int CHEST = 1, DIALOG = 2, GRID = 3, CARD = 4, BARE = 5;
@@ -123,7 +125,7 @@ final class PreviewViews {
 
     // Text picking knows native bounds only. A transparent glyph of the drawn size
     // takes the pointer, the sprite is drawn over it. The line advances size + 1.
-    private static Component picture(Catalog.Model model, int carrier, int clip, ClickEvent<?> click, HoverEvent<?> hover) {
+    private static Component picture(Catalog.Model model, int carrier, int clip, ClickEvent click, HoverEvent<?> hover) {
         int size = carrier == CARD ? 54 : 90;
         return Component.empty()
             .append(glyph("controls", carrier == CARD ? "\uE114" : "\uE113").clickEvent(click).hoverEvent(hover))
@@ -201,6 +203,8 @@ final class PreviewViews {
 
     // A new prefix per opening prevents late clicks, even on the same model.
     static final class Page {
+        // Adventure 4 requires a non-null payload. The action is encoded entirely by the key.
+        private static final BinaryTagHolder EMPTY = BinaryTagHolder.binaryTagHolder("{}");
         private final Target target;
         private final String prefix = "page/" + UUID.randomUUID() + "/";
         private final EnumSet<Action> bound = EnumSet.noneOf(Action.class);
@@ -217,6 +221,8 @@ final class PreviewViews {
             bound.add(action);
             return Key.key(NAMESPACE, prefix + action.id);
         }
+
+        ClickEvent click(Action action) { return ClickEvent.custom(bind(action), EMPTY); }
 
         Action action(String value) {
             if (!value.startsWith(prefix)) return null;
@@ -254,7 +260,7 @@ final class PreviewViews {
     }
 
     private static Component sideCard(Page page, Catalog.Model model, Action action, String verb) {
-        return picture(model, CARD, 0, ClickEvent.custom(page.bind(action)), HoverEvent.showText(hint(model, verb)));
+        return picture(model, CARD, 0, page.click(action), HoverEvent.showText(hint(model, verb)));
     }
 
     // 54 + 18 + 90 + 18 + 54 pixels, plus one trailing pixel of bitmap tracking.
@@ -266,7 +272,7 @@ final class PreviewViews {
         if (catalog.size() > 2) {
             row.append(sideCard(page, catalog.get(at - 1), Action.PREVIOUS, "切换到上一款")).append(gap);
         }
-        row.append(picture(catalog.get(at), DIALOG, 0, ClickEvent.custom(page.bind(Action.OPEN_DIALOG)), null));
+        row.append(picture(catalog.get(at), DIALOG, 0, page.click(Action.OPEN_DIALOG), null));
         if (catalog.size() > 1) {
             row.append(gap).append(sideCard(page, catalog.get(at + 1), Action.NEXT, "切换到下一款"));
         }
@@ -275,7 +281,7 @@ final class PreviewViews {
     }
 
     static Component detail(Catalog catalog, Page page) {
-        ClickEvent<?> studio = ClickEvent.custom(page.bind(Action.CAMERA));
+        var studio = page.click(Action.CAMERA);
         return Component.empty().append(picture(catalog.get(page.index()), DIALOG, page.target().clip(), studio, null))
             .append(Component.text("\n".repeat(11) + catalog.counter(page.index()) + "  ·  ", MINT))
             .append(Component.text("点图进入模型工作室", COPPER).clickEvent(studio))

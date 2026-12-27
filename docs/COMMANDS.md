@@ -1,35 +1,65 @@
-[简体中文](COMMANDS.md) | [English](COMMANDS_EN.md)
+[English](COMMANDS_EN.md)
 
 # ModelCore 命令
 
-根命令由独立模块路由。玩家直接使用 `/modelcore` 时打开箱子预览。
+命令按玩家、目录、世界展示和管理任务分组。直接输入 `/modelcore` 会打开模型中心。
 
-## 预览
+## 玩家预览
 
 预览命令需要 `modelcore.preview`，默认所有玩家拥有。
 
 | 命令 | 作用 |
 | --- | --- |
-| `/modelcore menu [模型ID]` | 模型中心 |
-| `/modelcore grid [模型ID]` | 多模型图鉴 |
-| `/modelcore chest [模型ID] [动作]` | 箱子预览 |
-| `/modelcore dialog [模型ID] [动作]` | 单模型 Dialog 预览 |
-| `/modelcore camera [模型ID]` | 固定大模型工作台与四个字体按钮 |
-| `/modelcore player [时装ID]` | 玩家全身与装扮预览 |
-| `/modelcore wardrobe [时装ID]` | 玩家试衣间 |
-| `/modelcore list` | 列出模型、动作和时装 ID |
-| `/modelcore stop` | 关闭当前预览 |
+| `/modelcore preview` | 打开模型中心 |
+| `/modelcore preview menu [模型ID]` | 模型中心 |
+| `/modelcore preview grid [模型ID]` | 多模型图鉴 |
+| `/modelcore preview chest [模型ID] [动作]` | 箱子预览 |
+| `/modelcore preview dialog [模型ID] [动作]` | 原版 Dialog 单模型预览 |
+| `/modelcore preview camera [模型ID]` | 固定大模型工作室 |
+| `/modelcore preview player [时装ID]` | 玩家全身像 |
+| `/modelcore preview wardrobe [时装ID]` | 玩家试衣间 |
+| `/modelcore preview stop` | 关闭当前预览 |
 
-控制台可在模式后指定在线玩家：
+控制台命令需要先指定在线玩家。
 
 ```text
-/modelcore camera <在线玩家> [模型ID]
+/modelcore preview camera <在线玩家> [模型ID]
 ```
 
-## 世界预览
+## 模型目录
+
+| 命令 | 作用 |
+| --- | --- |
+| `/modelcore catalog list` | 列出模型、动作和时装 ID |
+| `/modelcore catalog info <模型ID>` | 查看后端、动作时长、能力和 Native 预算 |
+
+## 模型物品
+
+模型物品命令需要 `modelcore.item`，默认所有玩家都能查看组件、图像与 CraftEngine 配置。
+`get` 和 `give` 会在背包中生成实际物品，各自的额外权限默认只授予管理员。
+授予 `modelcore.item.give` 的玩家也能将自己指定为接收者。
+
+| 命令 | 作用 |
+| --- | --- |
+| `/modelcore item get <模型ID> [动作] [数量]` | 给自己发放完整动画物品，额外需要 `modelcore.item.get` |
+| `/modelcore item give <玩家> <模型ID> [动作] [数量]` | 给在线玩家发放，额外需要 `modelcore.item.give` |
+| `/modelcore item component <模型ID> [动作]` | 输出带悬停说明和复制动作的 Adventure 文本组件 |
+| `/modelcore item image <模型ID>` | 输出 ModelCore 图像组件、CE `<image:...>` 文本和 `images` 配置片段 |
+| `/modelcore item ce <模型ID>` | 输出可粘贴到 CraftEngine 的静态 `item_model` 定义 |
+
+CraftEngine 的公开 `custom_model_data` 处理器是整数路径，不能表达 ModelCore 的动画颜色载体。
+因此 `item ce` 只输出静态物品模型的配置片段，动态动作应继续使用 `item get/give` 或
+`ModelCoreService.renderItem(...)`。
+
+`item image` 适合聊天、Lore、GUI 标题和其他需要图像文本的位置。它会同时输出三项内容。Adventure
+组件在 ModelCore 资源包加载后可以直接发送。`<image:modelcore:item/<模型ID>>` 是 CraftEngine 语法，
+必须先在 CE 配置中加入命令输出的 `images` 片段。Paper 和原版客户端不会自行解析 `<image:...>`。
+该 CE 图像是模型 PNG 的静态视图，不携带 ModelCore 几何动画时钟。
+
+## 世界展示
 
 ```text
-/modelcore world <模型ID> [动作] [速度] [缩放]
+/modelcore world place <模型ID> [动作] [速度] [缩放]
 /modelcore world clear
 /modelcore world clear all
 ```
@@ -40,21 +70,16 @@
 
 | 命令 | 作用 |
 | --- | --- |
-| `/modelcore reload` | 转换器关闭时重载现有目录；开启时调用构建器并热重载 |
-| `/modelcore convert` | 调用配置的离线构建器，验证并热重载新制品 |
-| `/modelcore help` | 显示分组命令摘要 |
-| `/modelcore help preview` | 完整预览命令说明 |
-| `/modelcore help world` | 世界预览说明 |
-| `/modelcore help admin` | 管理与转换说明 |
+| `/modelcore admin reload` | 重载当前目录，转换器开启时先生成新制品 |
+| `/modelcore admin convert` | 调用 Java 构建器、校验并热重载新制品 |
+| `/modelcore help [分组]` | 查看总览或某个分组的帮助 |
 
-管理命令需要 `modelcore.reload`。根命令不再统一要求预览权限，因此只负责 reload 或世界预览的管理员可以使用对应模块。Tab 补全会隐藏发送者无权使用的分组和子命令。
+管理命令需要 `modelcore.reload`。Tab 补全只显示发送者有权限使用的分组和参数。
 
-## 插件模块
+## 实现模块
 
-- `ModelCore` 只处理 Bukkit 启用、停用和事件委托。
-- `ModelCoreCommand` 是根路由器，负责模块分派、分组帮助与权限感知补全。
-- `PreviewCommand` 管目录、动作、Dialog、工作室、图鉴与玩家预览。
-- `WorldCommand` 管世界模型放置、数量、动作、速度和缩放参数。
-- `AdminCommand` 管 reload、convert、暂存制品安装、热重载和资源包发布。
-- `ModelCoreRuntime` 持有可热替换的目录、预览会话、世界展示、外部 API 与事件生命周期。
-- `ModelCoreStorage` 集中处理数据目录、当前图鉴和生成目录解析。
+- `ModelCoreCommand` 负责分组路由、权限过滤、帮助和补全。
+- `PreviewCommand` 负责模型、玩家和时装预览。
+- `ItemCommand` 负责渲染组件、CraftEngine 配置和物品发放。
+- `WorldCommand` 负责世界模型放置与清理。
+- `AdminCommand` 负责目录重载、转换、校验、资源包发布和热重载。

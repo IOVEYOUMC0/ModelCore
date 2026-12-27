@@ -6,6 +6,7 @@ import io.papermc.paper.event.player.PlayerCustomClickEvent;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
+import lab.modelcore.api.ModelImage;
 import lab.modelcore.PreviewViews.Action;
 import lab.modelcore.PreviewViews.Chest;
 import lab.modelcore.PreviewViews.Grid;
@@ -26,48 +27,122 @@ import org.bukkit.event.inventory.InventoryOpenEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.plugin.Plugin;
 
-public final class PreviewSessions implements Listener {
+/** Native servers can lack both the Paper dialog events and Adventure object components.
+ * Keep those types off the paths inspected during registration, reload and shutdown. */
+public final class PreviewSessions {
+    static final String MISSING_API = missingApi();
+    private final Catalog catalog;
+    private final PreviewEvents events;
+
+    private static String missingApi() {
+        var loader = PreviewSessions.class.getClassLoader();
+        String feature = "Paper Dialog";
+        try {
+            Class.forName("io.papermc.paper.dialog.Dialog", false, loader);
+            Class.forName("io.papermc.paper.event.player.PlayerCustomClickEvent", false, loader);
+            Class.forName("io.papermc.paper.connection.PlayerGameConnection", false, loader);
+            feature = "Adventure 图像组件";
+            if (!ModelImage.supported()) return feature;
+            feature = "Adventure 玩家头像";
+            var skin = Class.forName("net.kyori.adventure.text.object.PlayerHeadObjectContents$SkinSource", false, loader);
+            return skin.isAssignableFrom(Player.class) ? null : feature;
+        } catch (ClassNotFoundException | LinkageError error) {
+            return feature;
+        }
+    }
+
+    PreviewSessions(Plugin plugin, Catalog catalog, PackPublisher packs) {
+        this(plugin,catalog,packs,true);
+    }
+
+    PreviewSessions(Plugin plugin, Catalog catalog, PackPublisher packs, boolean gui) {
+        this.catalog = catalog;
+        events = gui && MISSING_API == null ? new PreviewEvents(plugin, this, packs) : null;
+    }
+
+    Catalog catalog() { return catalog; }
+
+    boolean supports(View view) {
+        return view == View.EXIT || events != null && (view.player() || catalog.size() > 0);
+    }
+
+    String unavailable() {
+        return MISSING_API != null
+            ? "当前服务端缺少 " + MISSING_API + "，无法打开界面预览。输入 /modelcore help world 查看世界展示用法。"
+            : "此模型或目录仅支持世界展示。输入 /modelcore catalog info <模型ID> 查看能力。";
+    }
+
+    void register() { if (events != null) events.register(); }
+    void prepareUi() {
+        if (events != null && catalog.size() > 0) events.prepareUi();
+    }
+    void unregister() { if (events != null) events.unregister(); }
+    void stop(Player player) { if (events != null) events.stop(player); }
+    void camera(Player player, Target target) { if (events != null) events.camera(player, target); }
+    void show(Player player, Target target) {
+        if (events != null) events.show(player, target);
+        else if (target.view() != View.EXIT) player.sendMessage(unavailable());
+    }
+}
+
+/** Only constructed on a GUI-capable server for a GUI-capable resource pack. */
+final class PreviewEvents implements Listener {
     private final Plugin plugin;
+    private final PreviewSessions sessions;
     private final Catalog catalog;
     private final Map<UUID, Page> dialogs = new HashMap<>();
-
     private final PackPublisher packs;
     private boolean retired;
 
-    PreviewSessions(Plugin plugin, Catalog catalog, PackPublisher packs) {
-        this.packs = packs;
+    PreviewEvents(Plugin plugin, PreviewSessions sessions, PackPublisher packs) {
         this.plugin = plugin;
-        this.catalog = catalog;
+        this.sessions = sessions;
+        this.catalog = sessions.catalog();
+        this.packs = packs;
     }
 
-    void closeAll() {
-        for (Player player : Bukkit.getOnlinePlayers()) {
-            // No Paper API identifies a later dialog opened by another plugin.
-            if (player.getOpenInventory().getTopInventory().getHolder() instanceof Menu) {
-                player.closeInventory();
-            }
+    // Paper initializes the Dialog codecs and the item factory lazily. Construct
+    // one detached page at startup. Never retain a visit's keys or a player skin.
+    void prepareUi() {
+        PreviewViews.dialog(catalog, new Page(new Target(View.DIALOG, 0)));
+        PreviewViews.button(org.bukkit.Material.ARROW, catalog.get(0).shortName(), ModelCoreCommand.COPPER);
+    }
+
+    void register() {
+        try {
+            plugin.getServer().getPluginManager().registerEvents(this, plugin);
+        } catch (RuntimeException | Error e) {
+            HandlerList.unregisterAll(this);
+            throw e;
         }
-        dialogs.clear();
     }
 
     void unregister() {
         retired = true;
         dialogs.clear();
         HandlerList.unregisterAll(this);
-        closeAll();
+        for (Player player : Bukkit.getOnlinePlayers()) {
+            // No Paper API identifies a later dialog opened by another plugin.
+            if (player.getOpenInventory().getTopInventory().getHolder() instanceof Menu) {
+                player.closeInventory();
+            }
+        }
     }
 
-    Catalog catalog() { return catalog; }
-
-    void show(Player player, Target target) {
-        if (!target.view().player() && target.view() != View.EXIT && catalog.size() == 0) {
-            player.sendMessage("当前目录没有支持界面预览的模型。请使用 /modelcore info <模型ID> 查看展示方式。");
-            return;
+    boolean canOpen(Player player, Target target) {
+        if (!sessions.supports(target.view())) {
+            player.sendMessage("当前目录没有支持界面预览的模型。请使用 /modelcore catalog info <模型ID> 查看展示方式。");
+            return false;
         }
         if (retired || !packs.ready(player)) {
             player.sendMessage("请先成功加载当前版本的模型资源包。");
-            return;
+            return false;
         }
+        return true;
+    }
+
+    void show(Player player, Target target) {
+        if (!canOpen(player, target)) return;
         UUID owner = player.getUniqueId();
         Page previous = dialogs.remove(owner);
         boolean inMenu = player.getOpenInventory().getTopInventory().getHolder() instanceof Menu;
@@ -98,17 +173,21 @@ public final class PreviewSessions implements Listener {
         }
     }
 
-    void camera(Player player, Target target, PreviewCamera camera) {
-        if (catalog.size() == 0) return;
+    void camera(Player player, Target target) { camera(player, target, PreviewCamera.DEFAULT); }
+
+    private void camera(Player player, Target target, PreviewCamera camera) {
+        if (!canOpen(player, target)) return;
         if (player.getOpenInventory().getTopInventory().getHolder() instanceof Menu) player.closeInventory();
-        if (retired || !packs.ready(player)) return;
         Page page = new Page(target, camera);
         player.showDialog(camera.dialog(player, catalog, page));
         dialogs.put(player.getUniqueId(), page);
     }
 
     void stop(Player player) {
-        dialogs.remove(player.getUniqueId()); // May have been superseded by another plugin.
+        boolean dialog = dialogs.remove(player.getUniqueId()) != null;
+        if (player.getOpenInventory().getTopInventory().getHolder() instanceof Menu menu
+                && menu.owner.equals(player.getUniqueId())) player.closeInventory();
+        else if (dialog) player.sendMessage("已停止预览交互。如对话框仍在显示，请按 Esc 关闭。");
     }
 
     @EventHandler public void dialogClick(PlayerCustomClickEvent event) {
@@ -130,7 +209,9 @@ public final class PreviewSessions implements Listener {
             else {
                 PreviewCamera moved = page.camera() == null ? null : page.camera().apply(action);
                 if (moved != null) {
-                    camera(player, current, moved);
+                    // Toolbar clicks use afterAction(NONE). Keep the live dialog and its keys at a zoom limit.
+                    // Back and Escape can close the client screen and must still restore the previous page.
+                    if (!moved.sameView(page.camera())) camera(player, current, moved);
                     return;
                 }
                 Target next = action.target(catalog, current);

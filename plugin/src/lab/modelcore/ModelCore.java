@@ -48,8 +48,16 @@ public final class ModelCore extends JavaPlugin {
         boolean defer = !requireGeneratedModule && ModelCoreStorage.defer(file);
         Catalog catalog = requireGeneratedModule || defer ? Catalog.defaults() : Catalog.load(file, getLogger()::warning);
         runtime.start(catalog);
+        if (getServer().getOnlinePlayers().isEmpty()
+                && !getConfig().getString("converter.profile", "mixed").replace('_','-').equalsIgnoreCase("native-only")) {
+            try {
+                runtime.sessions().prepareUi();
+            } catch (RuntimeException | LinkageError e) {
+                getLogger().log(Level.WARNING, "预览组件未能预热，将在打开时初始化。", e);
+            }
+        }
         var admin = new AdminCommand(this, runtime, converter);
-        command = new ModelCoreCommand(new PreviewCommand(runtime), new WorldCommand(runtime), admin);
+        command = new ModelCoreCommand(new PreviewCommand(runtime), new WorldCommand(runtime), admin, new ItemCommand(runtime));
         if (requireGeneratedModule) {
             runtime.waiting();
             admin.startup(folder);

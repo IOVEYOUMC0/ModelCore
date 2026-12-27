@@ -19,13 +19,29 @@ final class PackPublisher implements Listener {
     record Published(String hash) {}
     record Delivery(UUID id, String version, ResourcePackRequest request) {}
     private final Plugin plugin;
+    final PacketDisplays virtual;
     private final Map<UUID, PackState> states = new HashMap<>();
     private final Map<UUID, ItemDisplay> displays = new HashMap<>();
     private final Map<UUID, Set<UUID>> hidden = new HashMap<>();
     private Delivery current;
     private Map<String, lab.modelcore.api.ModelDetails> details = Map.of();
 
-    void metadata(Map<String, lab.modelcore.api.ModelDetails> details) { this.details = details; }
+    private Map<String,lab.modelcore.pack.NativeFrames> frames=Map.of();
+    private Catalog catalog;
+    void metadata(ArtifactStore.Build build) {
+        details=build.details();
+        catalog=build.catalog();
+        frames=build.frames();
+    }
+
+    lab.modelcore.pack.NativeFrames frames(String id) { return frames.get(id); }
+    Catalog.Model rayVariant(String id) {
+        if(catalog==null || !id.endsWith(".native")) return null;
+        String base=id.substring(0,id.length()-".native".length());
+        var info=details.get(base);
+        if(info==null || !info.backend().equals("ray") || !info.capabilities().contains("native_variant")) return null;
+        return catalog.get(catalog.find(base));
+    }
 
     double radius(Catalog.Model model) {
         var value=details.get(model.id());
@@ -35,7 +51,7 @@ final class PackPublisher implements Listener {
             Math.max(Math.abs(b.minZ()),Math.abs(b.maxZ()))),Math.max(Math.abs(b.minY()),Math.abs(b.maxY())));
     }
 
-    void bounds(ItemDisplay entity, Catalog.Model model, float scale) {
+    void bounds(DisplayPart entity, Catalog.Model model, float scale) {
         var value = details.get(model.id());
         entity.setDisplayWidth(0);
         entity.setDisplayHeight(0);
@@ -57,7 +73,11 @@ final class PackPublisher implements Listener {
         }
     }
 
-    PackPublisher(Plugin plugin) { this.plugin = plugin; }
+    PackPublisher(Plugin plugin) { this(plugin,null); }
+    PackPublisher(Plugin plugin,DisplayPackets transport) {
+        this.plugin=plugin;
+        virtual=transport==null?null:new PacketDisplays(plugin,this,transport);
+    }
 
     static Published hash(Path archive) throws IOException {
         return new Published(ArtifactStore.hash(archive, "SHA-1"));
@@ -83,14 +103,48 @@ final class PackPublisher implements Listener {
         return current == null || state(player) == PackState.LOADED;
     }
 
-    void track(ItemDisplay display) {
+    ItemDisplay.ItemDisplayTransform itemContext() {
+        return lab.modelcore.pack.PackTarget.parse(plugin.getServer().getMinecraftVersion()).fixed()
+            ? ItemDisplay.ItemDisplayTransform.FIXED : ItemDisplay.ItemDisplayTransform.NONE;
+    }
+
+    DisplayPart single(org.bukkit.Location at,org.bukkit.inventory.ItemStack item,float scale,
+                       java.util.function.Consumer<UUID> lost,java.util.function.Consumer<ItemDisplay> configure) {
+        var transform=new org.bukkit.util.Transformation(new org.joml.Vector3f(),new org.joml.Quaternionf(),
+            new org.joml.Vector3f(scale),new org.joml.Quaternionf());
+        if(virtual!=null) {
+            var group=virtual.create(at,(g,reason)->lost.accept(g.firstId()),null);
+            var part=group.add(item,transform);
+            group.track();
+            return part;
+        }
+        var entity=at.getWorld().spawn(at,ItemDisplay.class,display->{
+            display.setVisibleByDefault(false);
+            display.setPersistent(false);
+            display.setItemDisplayTransform(itemContext());
+            display.setBillboard(org.bukkit.entity.Display.Billboard.FIXED);
+            display.setItemStack(item);
+            display.setTransformation(transform);
+            configure.accept(display);
+        });
+        if(!entity.isValid()) throw new IllegalStateException("Display spawn cancelled");
+        return new DisplayPart(entity);
+    }
+
+    void track(DisplayPart part) {
+        if(part.real==null) return;
+        ItemDisplay display=part.real;
         displays.put(display.getUniqueId(), display);
-        for (Player player : plugin.getServer().getOnlinePlayers()) refresh(player, display);
+        // All managed displays are spawned hidden. There is no visibility state
+        // to revoke while a player is still downloading the pack.
+        for (Player player : plugin.getServer().getOnlinePlayers()) if (ready(player)) player.showEntity(plugin, display);
     }
 
     void forget(UUID id) { displays.remove(id); hidden.remove(id); }
 
-    void visible(ItemDisplay display, Player player, boolean visible) {
+    void visible(DisplayPart part, Player player, boolean visible) {
+        if(part.real==null) { part.group.visible(player,visible); return; }
+        ItemDisplay display=part.real;
         var excluded = hidden.computeIfAbsent(display.getUniqueId(), ignored -> new HashSet<>());
         if (visible) excluded.remove(player.getUniqueId());
         else excluded.add(player.getUniqueId());
@@ -107,11 +161,13 @@ final class PackPublisher implements Listener {
 
     void deploy(Delivery next) {
         Delivery old = current;
-        if (unchanged(old,next)) return;
+        if (unchanged(next)) return;
         current = next;
         states.clear();
         for (Player player : plugin.getServer().getOnlinePlayers()) send(player, old);
     }
+
+    boolean unchanged(Delivery next) { return unchanged(current, next); }
 
     static boolean unchanged(Delivery old, Delivery next) {
         if (old == null || next == null || old.version() == null || !old.version().equals(next.version())) return false;
@@ -124,6 +180,7 @@ final class PackPublisher implements Listener {
 
     private void send(Player player, Delivery old) {
         try {
+            if(virtual!=null && !ready(player)) virtual.forget(player,true);
             for (ItemDisplay display : displays.values()) refresh(player, display);
             if (old != null && old.request() != null) player.removeResourcePacks(old.id());
             if (current == null || current.request() == null) return;
@@ -142,12 +199,24 @@ final class PackPublisher implements Listener {
     }
 
     private void update(Player player, PackState state) {
+        boolean before=ready(player);
         states.put(player.getUniqueId(), state);
+        if(before==ready(player)) return;
+        if(virtual!=null && before) virtual.forget(player,true);
         for (ItemDisplay display : displays.values()) refresh(player, display);
     }
 
     @EventHandler public void join(PlayerJoinEvent event) { send(event.getPlayer(), null); }
-    @EventHandler public void quit(PlayerQuitEvent event) { states.remove(event.getPlayer().getUniqueId()); }
+    @EventHandler public void quit(PlayerQuitEvent event) {
+        states.remove(event.getPlayer().getUniqueId());
+        if(virtual!=null) virtual.forget(event.getPlayer(),false);
+    }
+    @EventHandler public void respawn(PlayerRespawnEvent event) {
+        if(virtual!=null) virtual.forget(event.getPlayer(),true);
+    }
+    @EventHandler public void changedWorld(PlayerChangedWorldEvent event) {
+        if(virtual!=null) virtual.forget(event.getPlayer(),true);
+    }
 
     @EventHandler public void status(PlayerResourcePackStatusEvent event) {
         Player player = event.getPlayer();
@@ -172,6 +241,7 @@ final class PackPublisher implements Listener {
     }
 
     void close() {
+        if(virtual!=null) virtual.close();
         displays.clear();
         hidden.clear();
         deploy(null);

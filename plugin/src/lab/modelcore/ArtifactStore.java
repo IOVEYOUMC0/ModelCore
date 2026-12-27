@@ -10,6 +10,9 @@ import lab.modelcore.api.ModelDetails;
 import lab.modelcore.compiler.NativeRig;
 import lab.modelcore.composer.Json;
 import lab.modelcore.composer.Module;
+import lab.modelcore.pack.PackBuilder;
+import lab.modelcore.pack.NativeFrames;
+import lab.modelcore.pack.PackTarget;
 
 /** Heavy validation runs on the worker. Only sibling renames belong on the commit thread. */
 final class ArtifactStore {
@@ -32,11 +35,22 @@ final class ArtifactStore {
     }
 
     record Build(Catalog catalog, PackPublisher.Published pack, Module module, Map<String, ModelDetails> details,
-                 Map<String, Stamp> validated,Map<String,NativeRig> rigs,Map<String,String> rigVersions) {
+                 Map<String, Stamp> validated,Map<String,NativeRig> rigs,Map<String,String> rigVersions,
+                 Map<String,NativeFrames> frames, String receiptHash) {
+        Build(Catalog catalog,PackPublisher.Published pack,Module module,Map<String,ModelDetails> details,
+              Map<String,Stamp> validated,Map<String,NativeRig> rigs,Map<String,String> rigVersions) {
+            this(catalog,pack,module,details,validated,rigs,rigVersions,Map.of(),null);
+        }
+        boolean sameArtifacts(Build other) {
+            return receiptHash != null && receiptHash.equals(other.receiptHash);
+        }
         void checkUnchanged(Path directory) throws IOException {
             require(validated.equals(stamps(directory)), "staging changed after validation");
         }
-        Build { details = Map.copyOf(details); rigs=Map.copyOf(rigs); rigVersions=Map.copyOf(rigVersions); }
+        Build {
+            details=Map.copyOf(details); rigs=Map.copyOf(rigs);
+            rigVersions=Map.copyOf(rigVersions); frames=Map.copyOf(frames);
+        }
         static Build manual(Path file) throws IOException {
             var catalog = Catalog.strict(file);
             return new Build(catalog, new PackPublisher.Published("catalog-" + hash(file, "SHA-256")), null, Map.of(), Map.of(),Map.of(),Map.of());
@@ -66,41 +80,46 @@ final class ArtifactStore {
     }
 
     static Build validate(Path dir) throws IOException {
+        return validate(dir,PackTarget.MC_26_3);
+    }
+    static Build validate(Path dir, PackTarget target) throws IOException {
         require(Files.isDirectory(dir, LinkOption.NOFOLLOW_LINKS), dir.toString());
+        // Keep the Bukkit-free structural checks identical to CLI `check` before
+        // applying the plugin-specific catalog and runtime checks below.
         var validated = stamps(dir);
         require(validated.size() == ARTIFACTS.size() + 1, "unexpected directory contents");
-        Path receipt = dir.resolve("build.json");
-        require(Files.isRegularFile(receipt, LinkOption.NOFOLLOW_LINKS) && Files.size(receipt) < 4096, "build.json");
-        var hashes = Json.object(Json.parse(Files.readString(receipt)), "build.json");
-        for (String name : ARTIFACTS) {
-            Path file = dir.resolve(name);
-            require(Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)
-                && Files.size(file) <= (name.endsWith(".zip") ? 512L << 20 : 32L << 20)
-                && hash(file, "SHA-256").equals(hashes.get(name)), name);
-        }
-        var pack = PackPublisher.hash(dir.resolve(PACK));
-        require(pack.hash().equals(hashes.get("sha1")), "SHA-1");
+        var checked = PackBuilder.verifyAndIndex(dir,target);
+        var pack = new PackPublisher.Published(checked.sha1());
         Catalog catalog = Catalog.strict(dir.resolve("models.tsv"));
         var rows = Json.list(Json.parse(Files.readString(dir.resolve("models-report.json"))), "report");
         require(rows.size() == catalog.size() + catalog.looks() - 1, "report size");
         Map<String, ModelDetails> details = new HashMap<>();
         Map<String,NativeRig> rigs = new HashMap<>();
+        Map<String,NativeFrames> frames=new HashMap<>();
         Map<String,String> versions=new HashMap<>();
+        Module runtimeModule;
         try (ZipFile archive = new ZipFile(dir.resolve(PACK).toFile());
              ZipFile module = new ZipFile(dir.resolve(MODULE).toFile())) {
-            var files = verify(archive);
-            var assets = verify(module);
+            var files = checked.pack();
+            var assets = checked.module();
             var about = json(archive, MANIFEST);
-            var info = json(module, "modelcore/module.json");
+            boolean nativeOnly = "native-only".equals(about.get("profile"));
+            String descriptor = "modelcore/module.json";
+            byte[] manifest = readJson(module,descriptor);
+            var info = Json.object(Json.parse(new String(manifest, java.nio.charset.StandardCharsets.UTF_8)), descriptor);
             require("1".equals(String.valueOf(info.remove("module"))) && info.equals(about), "module protocol");
             var meta = Json.object(json(archive, "pack.mcmeta").get("pack"), "pack");
             require("1.0".equals(about.get("protocol")) && "5".equals(String.valueOf(about.get("tile_version")))
-                && "26.3".equals(about.get("client")) && "[97, 1]".equals(String.valueOf(about.get("pack_format")))
-                && about.get("pack_format").equals(meta.get("min_format"))
-                && about.get("pack_format").equals(meta.get("max_format")), "client protocol");
-            for (String stage : List.of("text.vsh","text.fsh","item.vsh","item.fsh","rendertype_outline.vsh","rendertype_outline.fsh"))
-                require(files.containsKey(CORE + stage) && assets.containsKey("modelcore/vanilla/core/" + stage), stage);
-            require(files.containsKey(CORE + "lightmap.fsh") == Boolean.TRUE.equals(about.get("lightmap_telemetry")), "lightmap");
+                && target.client().equals(about.get("client")) && target.format().equals(about.get("pack_format"))
+                && target.matchesMetadata(meta), "client protocol");
+            if (!nativeOnly) {
+                for (String stage : List.of("text.vsh","text.fsh","item.vsh","item.fsh","rendertype_outline.vsh","rendertype_outline.fsh"))
+                    require(files.containsKey(CORE + stage) && assets.containsKey("modelcore/vanilla/core/" + stage), stage);
+                require(files.containsKey(CORE + "lightmap.fsh") == Boolean.TRUE.equals(about.get("lightmap_telemetry")), "lightmap");
+            } else {
+                require(files.keySet().stream().noneMatch(path -> path.startsWith(CORE) || path.startsWith("assets/modelcore/shaders/")),
+                    "native-only shader content");
+            }
             Set<String> expectedItems = new HashSet<>(catalog.ids());
             for(int i=0;i<catalog.size();i++) {
                 var row=Json.object(rows.get(i),"row");
@@ -113,9 +132,23 @@ final class ArtifactStore {
                 var identity=digest("SHA-256");
                 identity.update(Json.write(row.get("native_motion")).getBytes(java.nio.charset.StandardCharsets.UTF_8));
                 identity.update(Json.write(row.get("animations")).getBytes(java.nio.charset.StandardCharsets.UTF_8));
-                String texture=files.get("assets/modelcore/textures/item/"+id+".png");
-                require(texture!=null,id+" Native texture");
-                identity.update(texture.getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+                if(row.containsKey("native_frames")) {
+                    var baked=NativeFrames.read(row,rig);
+                    frames.put(id,baked);
+                    // Includes the item digest for every clip, checked against both ZIPs in verifyAndIndex.
+                    identity.update(Json.write(row.get("native_frames")).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                    for(int clip=0;clip<baked.clips();clip++) if(baked.frameCount(clip)>0)
+                        expectedItems.add(NativeFrames.path(id,clip));
+                }
+                var textures=checked.motionTextures().get(id);
+                require(textures!=null && !textures.isEmpty(),id+" Native textures");
+                for(String path:textures) {
+                    identity.update(files.get(path).getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+                    String metadata=files.get(path+".mcmeta");
+                    if(metadata!=null) identity.update(metadata.getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+                }
+                for(String path:checked.motionLayers().getOrDefault(id,List.of()))
+                    identity.update(files.get(path).getBytes(java.nio.charset.StandardCharsets.US_ASCII));
                 for(int g=0;g<rig.groups();g++) {
                     String path=NativeRig.path(id,g);
                     expectedItems.add(path);
@@ -130,13 +163,13 @@ final class ArtifactStore {
             for (String path : files.keySet()) {
                 if (path.startsWith("assets/modelcore/items/"))
                     require(expectedItems.remove(path.substring("assets/modelcore/items/".length()).replaceFirst("\\.json$", "")), path);
-                if (path.startsWith("assets/modelcore/") || path.equals(CORE + "lightmap.fsh"))
+                if (path.startsWith("assets/modelcore/") || (!nativeOnly && path.equals(CORE + "lightmap.fsh")))
                     require(files.get(path).equals(assets.get(path)), path);
-                else require(path.equals("pack.mcmeta") || path.matches(CORE + "(text|item|rendertype_outline)\\.[vf]sh"), path);
+                else require(path.equals("pack.mcmeta") || (!nativeOnly && path.matches(CORE + "(text|item|rendertype_outline)\\.[vf]sh")), path);
             }
             require(expectedItems.isEmpty(),"missing item definitions");
             for (String path : assets.keySet())
-                require(path.startsWith("modelcore/vanilla/") || path.equals("modelcore/module.json")
+                require((!nativeOnly && path.startsWith("modelcore/vanilla/")) || path.equals("modelcore/module.json")
                     || assets.get(path).equals(files.get(path)), path);
             for (int i = 0; i < rows.size(); i++) {
                 var row = Json.object(rows.get(i), "row");
@@ -152,7 +185,6 @@ final class ArtifactStore {
                 require(id.equals(row.get("id")) && model.name().equals(row.get("name"))
                     && model.sprite().asString().equals(row.get("sprite")) && ("modelcore:item/" + id).equals(row.get("sprite"))
                     && about.get("tile_version").equals(row.get("tile_version"))
-                    && files.containsKey("assets/modelcore/textures/item/" + id + ".png")
                     && files.containsKey("assets/modelcore/items/" + id + ".json")
                     && files.containsKey("assets/modelcore/models/item/" + id + ".json"), id);
                 List<ModelDetails.Bounds> animationBounds = new ArrayList<>();
@@ -177,7 +209,12 @@ final class ArtifactStore {
                 Json.object(row.get("capabilities"), id).forEach((key, value) -> {
                     if (Boolean.TRUE.equals(value)) capabilities.add(key);
                 });
+                // Text sprites bypass item JSON. World items can share another model's texture.
+                String direct="assets/modelcore/textures/item/"+id+".png";
+                capabilities.remove("text_image");
+                if(files.containsKey(direct) && files.get(direct).equals(assets.get(direct))) capabilities.add("text_image");
                 require(capabilities.contains("native_motion") == rigs.containsKey(id), id + " Native motion capabilities");
+                require(capabilities.contains("native_frames") == frames.containsKey(id), id + " Native frames capabilities");
                 require(!capabilities.contains("vanilla_world") || "native".equals(backend), id + " vanilla world backend");
                 if(capabilities.contains("native_variant")) {
                     String variant=id+".native";
@@ -189,8 +226,17 @@ final class ArtifactStore {
                 }
                 details.put(id, new ModelDetails(backend, capabilities, box, pack.hash(), "1.0", 5, animationBounds));
             }
+            // Both ZIPs were streamed, hashed and checked above. Native-only has no shader
+            // injection step. Keep the validated descriptor for CE, target and GUI checks
+            // without unzipping every model and texture into a second, permanent map.
+            runtimeModule=nativeOnly ? Module.fromEntries(Map.of(descriptor,manifest)) : Module.open(dir.resolve(MODULE));
         }
-        return new Build(catalog, pack, Module.open(dir.resolve(MODULE)), details, validated,rigs,versions);
+        // The validated receipt covers the pack, module, catalog and report (including
+        // server-only motion). Keep just its digest for a constant-time main-thread check.
+        var build=new Build(catalog,pack,runtimeModule,details,validated,rigs,versions,frames,
+            hash(dir.resolve(PackBuilder.RECEIPT), "SHA-256"));
+        build.checkUnchanged(dir);
+        return build;
     }
 
     private static ModelDetails.Bounds bounds(Map<String, Object> row, String id) throws IOException {
@@ -206,41 +252,21 @@ final class ArtifactStore {
     private static double number(Object value) { return ((Number) value).doubleValue(); }
 
     private static Map<String, Object> json(ZipFile file, String name) throws IOException {
+        return Json.object(Json.parse(new String(readJson(file,name), java.nio.charset.StandardCharsets.UTF_8)), name);
+    }
+
+    private static byte[] readJson(ZipFile file, String name) throws IOException {
         var entry = file.getEntry(name);
-        require(entry != null && entry.getSize() <= 65536, name);
+        require(entry != null && entry.getSize() >= 0 && entry.getSize() <= 65536, name);
         try (var input = file.getInputStream(entry)) {
-            return Json.object(Json.parse(new String(input.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8)), name);
+            var bytes=input.readNBytes(65537);
+            require(bytes.length==entry.getSize(), name);
+            return bytes;
         }
     }
 
-    // ZipFile streams alone do not compare the central directory CRC.
-    static Map<String, String> verify(ZipFile file) throws IOException {
-        Map<String, String> files = new HashMap<>();
-        var entries = file.entries();
-        byte[] buffer = new byte[65536];
-        long total = 0;
-        while (entries.hasMoreElements()) {
-            ZipEntry entry = entries.nextElement();
-            String path = entry.getName();
-            require(path.matches("[a-z0-9_./-]+") && !path.startsWith("/") && !path.contains("//")
-                && !path.matches("(.*/)?\\.{1,2}(/.*)?") && !files.containsKey(path) && !entry.isDirectory()
-                && entry.getSize() > 0 && entry.getSize() <= 128L << 20 && files.size() < 100000, path);
-            CRC32 crc = new CRC32();
-            MessageDigest sha = digest("SHA-256");
-            long size = 0;
-            try (var input = file.getInputStream(entry)) {
-                for (int n; (n = input.read(buffer)) >= 0;) {
-                    if(Thread.currentThread().isInterrupted()) throw new java.io.InterruptedIOException();
-                    require((total += n) <= 512L << 20 && (size += n) <= entry.getSize(), path);
-                    crc.update(buffer, 0, n);
-                    sha.update(buffer, 0, n);
-                }
-            }
-            require(size == entry.getSize() && crc.getValue() == entry.getCrc(), path + " CRC");
-            files.put(path, HexFormat.of().formatHex(sha.digest()));
-        }
-        require(!files.isEmpty(), file.getName());
-        return files;
+    static Map<String,String> verify(ZipFile file) throws IOException {
+        return PackBuilder.indexArchive(file);
     }
 
     /** The caller owns cleanup of the returned backup, only after a successful commit. */

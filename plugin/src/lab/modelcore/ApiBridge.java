@@ -27,6 +27,19 @@ final class ApiBridge {
         return new AnimationInfo(animation, name, motion.seconds(), mode);
     }
 
+    static DisplayAnimation named(Catalog.Model model, String name) {
+        String requested = name.strip();
+        int index = -1;
+        for (int i = 0; i < model.clips().size(); i++) {
+            if (!model.clips().get(i).equalsIgnoreCase(requested)) continue;
+            if (index >= 0) throw new IllegalArgumentException("Ambiguous animation " + name + " on " + model.id());
+            index = i;
+        }
+        if (index < 0 || requested.isEmpty())
+            throw new IllegalArgumentException("Unknown animation " + name + " on " + model.id());
+        return DisplayAnimation.standard(index);
+    }
+
     static int animation(Catalog.Model model, int animation) {
         int available = model.clips().isEmpty() ? WorldTag.CLIPS : model.clips().size();
         if (animation < 0 || animation >= available) {

@@ -1,7 +1,7 @@
 package lab.modelcore;
 
-import static lab.modelcore.PreviewViews.COPPER;
-import static lab.modelcore.PreviewViews.MINT;
+import static lab.modelcore.ModelCoreCommand.COPPER;
+import static lab.modelcore.ModelCoreCommand.MINT;
 import static lab.modelcore.PreviewViews.glyph;
 import static lab.modelcore.PreviewViews.sprite;
 import static lab.modelcore.PreviewViews.space;
@@ -15,7 +15,6 @@ import lab.modelcore.PreviewViews.Action;
 import lab.modelcore.PreviewViews.Page;
 import lab.modelcore.PreviewViews.Target;
 import net.kyori.adventure.text.Component;
-import net.kyori.adventure.text.event.ClickEvent;
 import net.kyori.adventure.text.event.HoverEvent;
 import net.kyori.adventure.text.format.TextColor;
 import net.kyori.adventure.text.object.PlayerHeadObjectContents;
@@ -45,6 +44,7 @@ record PreviewCamera(boolean rotate, int angle, int zoomPhase) {
     int zoom() { return fold(zoomPhase); }
     int percent() { return 60 + 10 * zoom(); }
     int degrees() { return 15 * angle; }
+    boolean sameView(PreviewCamera other) { return angle == other.angle && zoom() == other.zoom(); }
     PreviewCamera axis(boolean turn) { return new PreviewCamera(turn, angle, zoomPhase); }
     PreviewCamera step(int delta) {
         return rotate ? new PreviewCamera(true, Math.floorMod(angle + delta, 24), zoomPhase)
@@ -77,7 +77,7 @@ record PreviewCamera(boolean rotate, int angle, int zoomPhase) {
 
     private static Component icon(Page page, String glyph, Action action, TextColor color, String tip) {
         return glyph("controls", glyph).color(color)
-            .clickEvent(ClickEvent.custom(page.bind(action)))
+            .clickEvent(page.click(action))
             .hoverEvent(HoverEvent.showText(Component.text(tip, MINT)));
     }
 

@@ -26,7 +26,7 @@ The implementation is in [PreviewCamera.java](../plugin/src/lab/modelcore/Previe
 
 ## State wrapping
 
-Yaw has 24 discrete directions and each turn button changes one direction. Zoom uses a 32-phase round trip exposed as ten-percent stops from 60% through 220%. Continuing to zoom beyond the maximum wraps to the minimum.
+Yaw wraps at 360° in 24 steps of 15°. Zoom changes by ten percentage points per click and stops at 60% or 220%.
 
 The studio keeps one state:
 
@@ -35,7 +35,7 @@ The studio keeps one state:
 - the title displays current degrees and percentage;
 - the large studio carrier uses tag 44 and renders with that camera state.
 
-Yaw modulo 24 and zoom phase modulo 32 allow repeated clicks to cross both ends and complete a full turn without an extra confirmation page.
+The studio uses tag 44 for both the skin and outfit. Green holds 128 plus the direction index. Blue holds the zoom step (0–16) in bits 0–4, the pose in bits 5–6 and the slim-arm flag in bit 7. The skin carrier requires the face UVs of a 64×64 vanilla texture (8–16 pixels along both axes). Regular wardrobe portraits still use tag 41. The vanilla hat quad stays unchanged.
 
 ## Custom fonts and hover
 

@@ -1,13 +1,13 @@
 name: ModelCore
 version: '1.0.0'
 main: lab.modelcore.ModelCore
-api-version: '26.3'
+api-version: '26.1'
 softdepend: [CraftEngine]
 description: ModelCore 的模型编译、资源包发布、Dialog 预览、时装和 Native 世界展示
 commands:
   modelcore:
-    description: 浏览模型、在玩家预览中试穿时装或在世界中放置模型
-    usage: /modelcore [menu|grid|chest|dialog|camera|stop|player|wardrobe|world|list|info|reload|convert|help] [id] [clip]
+    description: 浏览模型、获取渲染物品、试穿时装或在世界中放置模型
+    usage: /modelcore [preview|catalog|item|world|admin|help] ...
 permissions:
   modelcore.preview:
     description: 在自己的界面中浏览模型
@@ -20,4 +20,13 @@ permissions:
     default: op
   modelcore.reload:
     description: 重新载入模型目录，或调用配置的转换器生成并热重载资源包
+    default: op
+  modelcore.item:
+    description: 查看渲染载体组件、图像和 CraftEngine 定义
+    default: true
+  modelcore.item.get:
+    description: 给自己发放模型物品
+    default: op
+  modelcore.item.give:
+    description: 给指定在线玩家发放模型物品
     default: op

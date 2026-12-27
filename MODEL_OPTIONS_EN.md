@@ -40,7 +40,20 @@ The parameter organization is close to BetterModel's named query context. ModelC
 compile-time parameter sets and precompiled animation variants because its GPU program has no per-tick
 server-side function evaluation or return channel.
 
-## Independent Texture Clock
+## External PNG animations
+
+Reference an external `wing.png` from the model and place `wing.png.mcmeta` beside it. This example numbers the four 16×16 cells of a 32×32 PNG from left to right, then top to bottom.
+
+```json
+{"animation":{"width":16,"height":16,"frametime":4,"frames":[0,1,{"index":2,"time":8},3],"interpolate":true}}
+```
+
+- **Native** supports static models and moving rigid groups. Horizontal and grid layouts become vertical strips with the original order, tick durations and interpolation setting. Instances using the same atlas sprite share its vanilla clock. Pausing the skeleton leaves the texture running. Omit `texture_clock` for Native.
+- **Ray** accepts stepped animation by default. For interpolation, set `"bake_texture_interpolation": true` in the model's `.ui.json` to bake RGBA frames at 20 ticks per second. The compiler packs frames into columns to fit the tile. V5 allows three books per model and 255 expanded frames per book. All faces on one cube must use the same clock. In a dual export the Native variant retains the vanilla schedule.
+- Omitting both dimensions selects a square with the shorter image edge. Omitting one uses that full image dimension. Frames must tile the sheet exactly. The sheet and sequence each allow 4096 frames. Native frames must fit 4096×4096 and the final strip height must fit 16384 pixels. Atlas and memory limits still apply.
+- Only the `animation` section is supported. Embedded Blockbench PNGs bypass external sidecars. Export interpolated textures as external PNGs first. Mesh and Wardrobe require static materials.
+
+## Independent Ray Texture Clock
 
 ```json
 {
@@ -52,7 +65,7 @@ server-side function evaluation or return channel.
 }
 ```
 
-Texture flipbooks no longer follow the world time used by geometry animation directly. Time is measured in seconds, and each flipbook uses its own exact frame rate and frame count. `speed` is a playback multiplier from 0 through 31.875 in steps of 0.125. `start` is a phase of the complete animation from 0 through 1 and is multiplied by that texture's frame count. `mode` accepts `loop`, `once` (play once, then return to the first frame), and `hold` (play once and remain on the last frame). Speed 0 holds the phase supplied by `start`. Geometry animation remains controlled by the server colour tag, so the two clocks can run, pause and remain at different phases independently. Old v5 data without the feature flag keeps the original speed-1 loop and quarter-FPS precision.
+Texture flipbooks no longer follow the world time used by geometry animation directly. Time is measured in seconds, and each flipbook uses its own frame count and V5 frame rate in increments of 0.001 FPS. `speed` is a playback multiplier from 0 through 31.875 in steps of 0.125. `start` is a phase of the complete animation from 0 through 1 and is multiplied by that texture's frame count. `mode` accepts `loop`, `once` (play once, then return to the first frame), and `hold` (play once and remain on the last frame). Speed 0 holds the phase supplied by `start`. Geometry animation remains controlled by the server colour tag, so the two clocks can run, pause and remain at different phases independently. Old v5 data without the feature flag keeps the original speed-1 loop and quarter-FPS precision.
 
 ## World Display Contexts
 
@@ -99,22 +112,48 @@ The backend remains experimental and has explicit limitations:
 ```
 
 Native folds the unified IR back into real Minecraft item-model elements. It accepts static
-boxes, 26.3 cuboid Euler rotations, UV quarter turns and multiple materials. Bone rotation/scale
-that cannot move into one element rotation, triangles, shears, mirrored determinants, zero
-thickness, flipbooks, emissive faces, `world.stretch`, and non-directional lighting are rejected
-explicitly rather than dropped silently.
+boxes, Euler rotations, UV quarter turns and multiple materials. It rejects triangles, shears,
+mirrored determinants, zero thickness, emissive faces, `world.stretch`, and non-directional lighting.
 
-GUI previews in the full pack still use the shared Ray data. To build only vanilla static models:
+Choose a [release](docs/JAVA_COMPILER_EN.md#native-target-versions) with `--target` on Native-only builds or standalone `native` exports. The default is 26.3. On 1.21.x use `item_display: "fixed"` and reserve `world.display.fixed` for the compiler. Versions 1.21.5 through 1.21.10 group rotations outside the single-axis limits into composite layers on the same entity. Each item allows up to 256 layers. Rotated layers require uniform display scaling. These six releases share the block atlas and require animated frame dimensions divisible by 16.
+
+GUI previews use the Ray ID of a dual export. To build a complete server artifact without ModelCore core shaders, use the explicit Native-only profile:
 
 ```powershell
-python -X utf8 pack/make_pack.py --native-only --output native.zip
+java -jar cli/build/libs/ModelCore-CLI.jar build --project . --output build/native-only --profile native-only
+java -jar cli/build/libs/ModelCore-CLI.jar check --output build/native-only
 ```
 
-That ZIP contains no core-shader override. Its PNG is cropped to padded artwork and UVs are
-rebased, removing Ray headers, geometry/animation tables and Mesh descriptors. It omits the glyph
-GUI and Wardrobe preview that depend on custom text shaders. `native_dynamic.plan` groups cubes by
-equal rigid trajectories and calculates entity/update/LOD policy; the server scheduler is not yet
-implemented. See [Render backends](docs/RENDER_BACKENDS.md).
+The profile accepts only `backend=native` models and still emits the server directory, report,
+tracks and receipt. Its client ZIP omits ModelCore core shaders, Ray data textures, Mesh descriptors
+and GUI/Wardrobe resources. Native motion remains available through `placeNative`. The Python
+`--native-only` tool remains a reference entry point, while production builds use the Java CLI.
+See [Render backends](docs/RENDER_BACKENDS.md).
+
+### Decorations with one textured face
+
+Vanilla item rendering culls back faces. If a halo or ribbon disappears from one direction, check whether the element has exactly one textured face. Set `"native_double_sided_planes": true` on a Native model or a Ray model with a `native_variant` to show both sides.
+
+The option defaults to false and the compiler reports the number of single-face elements. Enabling it places each such element on its original textured plane and adds a reverse face with matching corner UVs. Pivots, rigid groups, multi-face elements and Ray output stay unchanged. Leave it off for models with intentionally one-sided surfaces.
+
+### Optional single-display poses
+
+For 26.x targets, add `native_frames` to generate an extra vanilla item for each supported loop. A dynamic Native model can use the following options.
+
+```json
+{"backend":"native","native_motion":true,"animation":"idle","native_frames":10}
+```
+
+A mixed 26.3 pack can generate both Ray and dynamic Native from one input. For a model named `fish`, use `fish` for GUI and `fish.native` for Native world displays.
+
+```json
+{"backend":"ray","native_variant":"motion","animation":"idle","native_frames":20}
+```
+
+- Omit this option to skip the extra poses. Valid values are the numbers `10` and `20`. At 20 TPS the client changes poses every two ticks or every tick. Each pose samples the middle of its interval and holds until the next frame, so motion may appear half a frame early. Position and parent transforms retain independent interpolation. Keep the default multi-part view for close-ups, fast motion and event timing.
+- The default remains `PARTS`. With packet transport, check `display.supports(NativeDisplay.Representation.FRAMES)` for the current action and call `display.representation(viewer, NativeDisplay.Representation.FRAMES)` to opt in for one viewer. Only normal-speed closed loops qualify. Pausing, changing speed or switching to an ineligible action temporarily restores the parts. Frame playback resumes when eligible. Dual exports also offer explicit `RAY` selection. The plugin does not detect shader packs.
+- Clips must loop by default, have matching endpoints and give an integer of at least two frames when multiplying compiled playback duration by the frame rate. Static or ineligible clips keep their tracks and receive a report warning. Builds fail if no clip qualifies, sampling freezes an entire moving group or the model exceeds 1,024 total frames, 4,096 item layers (sum of frame counts times group count) or 4 MiB of uncompressed frame JSON. The 1.21.x `fixed` exports reject this option.
+- All original groups, geometry and tracks remain available. Each `modelcore:native_frames/<model-id>/<clip-index>` references the part models and selects a zero-based frame using `minecraft:custom_model_data.floats[0]`. Each visible pose still has multiple item layers. Expect extra pack bytes and client model baking costs. Animated `.png.mcmeta` textures keep their vanilla atlas clock.
 
 ## Lightmap Data Side Channel
 

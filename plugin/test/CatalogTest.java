@@ -41,6 +41,10 @@ public final class CatalogTest {
                 "repeat\t恢复\tmodelcore:item/repeat\n", notes, 5, 6, 7, 8, 9, 10, 11);
             check(c.ids().equals(List.of("a-1", "B.2", "repeat")));
             check(c.get(1).itemModel().asString().equals("modelcore:b.2") && c.get(1).shortName().equals("一二三四五六七八…"));
+            var manual=new ModelCoreServiceImpl(c,null,null);
+            var image=manual.image("b.2").orElseThrow();
+            check(image.model().id().equals("B.2") && image.placeholder().equals("<image:modelcore:item/b.2>"));
+            check(image.file().equals("modelcore:item/b.2.png"));
 
             // v4 lists name code points. Every notation is recognized and explained.
             c = load(file, "one\t甲\tE100\ntwo\t乙\tU+E101\nthree\t丙\t0xf0100\nfour\t丁\tmodelcore:item/four\n", notes, 1, 2, 3);

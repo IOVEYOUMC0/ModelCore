@@ -66,9 +66,14 @@ final class AdminCommand {
                 sender.sendMessage(Component.text("ModelCore 手动目录未变化。", NamedTextColor.GREEN));
                 return;
             }
+            var previous = runtime.api().current();
             Runnable commit = () -> runtime.reload(build, delivery);
             if (result.staging() == null) commit.run();
             else converter.cleanup(ArtifactStore.install(result.staging(), published, commit));
+            if (runtime.api().current() == previous) {
+                sender.sendMessage(Component.text("ModelCore 已提交。制品和分发配置未变化，保留当前预览和播放状态。", NamedTextColor.GREEN));
+                return;
+            }
             sender.sendMessage(Component.text("ModelCore 已提交。" + (delivery == null ? " 手动管理的目录。"
                 : delivery.request() == null ? " 等待外部资源包管理器确认加载。" : " 玩家加载成功后开放模型。"),
                 NamedTextColor.GREEN));
@@ -80,8 +85,8 @@ final class AdminCommand {
 
     void help(CommandSender sender) {
         if (!sender.hasPermission(ModelCorePermissions.RELOAD)) return;
-        sender.sendMessage(Component.text("/modelcore reload    热重载目录；转换器开启时先生成新制品", NamedTextColor.AQUA));
-        sender.sendMessage(Component.text("/modelcore convert    调用配置的离线构建器并热重载", NamedTextColor.AQUA));
+        sender.sendMessage(Component.text("/modelcore admin reload    热重载目录；转换器开启时先生成新制品", NamedTextColor.AQUA));
+        sender.sendMessage(Component.text("/modelcore admin convert    调用配置的离线构建器并热重载", NamedTextColor.AQUA));
     }
 
     List<String> complete(CommandSender sender, String[] args) {

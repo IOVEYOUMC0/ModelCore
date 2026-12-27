@@ -58,7 +58,7 @@ Ray targets GPU ray intersection and complex animation. Mesh is an experimental 
 - Decoupling of rendering logic from model resources.
 - Shared rendering core across multiple model instances.
 - A versioned Bukkit `ServicesManager` API for catalog queries, previews, animated carrier items, and managed world displays.
-- An optional background conversion coordinator that builds, validates, publishes and hot-reloads artifacts for `/modelcore reload` or `/modelcore convert`.
+- An optional background conversion coordinator that builds, validates, publishes and hot-reloads artifacts for `/modelcore admin reload` or `/modelcore admin convert`.
 
 ### Shader Composer
 
@@ -71,13 +71,19 @@ An independent shader composition tool designed to reduce conflicts between core
 - Compile validation, diagnostics, and rollback.
 - Standalone use, automatic injection, and manual integration.
 
-### CraftEngine Integration
+### World displays and CraftEngine
 
-Optional resource-pack workflow integration for CraftEngine.
+World previews, `place()` and `placeNative()` share the top-level `display-transport` setting in the plugin's `config.yml`. Restart the server after changing it.
 
-Through CraftEngine's public APIs, ModelCore shaders and model resources can be integrated into the resource-pack build workflow.
+| Setting | Selection at startup |
+| --- | --- |
+| `auto` (default) | Try an enabled CraftEngine, then Paper's packet transport. Use Bukkit entities if neither transport initializes. |
+| `packet` | Use the same packet preference order. Initialization fails if neither packet transport is available. |
+| `bukkit` | Spawn temporary Bukkit ItemDisplays for plugins that need world entity lookups or entity events. |
 
-CraftEngine is not required by the project.
+Packet mode requires a loaded destination chunk. Clients receive the display once they have the chunk and meet the pack and visibility checks.
+Use [`virtual()` and the display handle](docs/PLUGIN_API_EN.md#managed-world-displays) to manage it. A virtual UUID has no corresponding Bukkit world entity.
+The optional CraftEngine resource-pack workflow is independent of packet delivery. ModelCore requires neither ProtocolLib nor PacketEvents.
 
 ## How It Works
 
@@ -112,9 +118,13 @@ ModelCore does not receive arbitrary continuous mouse coordinates. Dialog hover 
 | --- | --- |
 | Minecraft 26.3 vanilla client | Supported |
 | Paper / Purpur 26.3 Dialog API | Server-side interaction carrier |
+| Paper 26.2 OpenGL, 26.4.1 Vulkan | Native-only automation with one matching vanilla client covered placement, poses, movement, reload, hide, show and removal. A preinstalled pack was confirmed through the API |
+| Paper 1.21.5 through 1.21.11 | Java 21 build tested on all seven releases without players. Packet codecs, attachment movement, pause/resume, same-content reload and cleanup passed. Bukkit displays were also tested on 1.21.5. Some UI or sprite APIs are missing through 1.21.8 |
+| Paper 26.1.1, 26.1.2, 26.2, 26.4, 26.4.1 and Purpur 26.3 | Default Java 25 build passed the same no-player packet checks. Bukkit displays were also tested on 26.4. Only resource export was tested for 26.1 |
+| Minecraft 1.21.5 and 1.21.8 | Automated vanilla singleplayer checks covered intact and ten-part models, poses, animated textures and removal. Networked interpolation remains unverified |
 | Vanilla OpenGL renderer | Verified |
 | Vanilla Vulkan renderer | Verified |
-| CraftEngine | Optional integration; real-server verification pending |
+| CraftEngine | Optional resource-pack workflow and packet delivery for virtual displays |
 | Third-party core shader packs | Partially supported through Shader Composer |
 | Sodium | Not yet verified |
 | Iris / third-party shader packs | Native tested with eight packs. Ray and Mesh depend on ModelCore core programs |
@@ -123,7 +133,7 @@ ModelCore does not receive arbitrary continuous mouse coordinates. Dialog hover 
 >
 > Shader Composer resolves conflicts between resource-pack core shaders. It does not provide compatibility with third-party shader packs.
 
-ModelCore extends Minecraft core shaders. Resource packs that modify the same shaders require composition through Shader Composer or manual integration.
+Mixed builds extend Minecraft core shaders. Resource packs that modify the same shaders require composition through Shader Composer or manual integration. Native-only packs contain no core shaders.
 
 Automatic composition is not guaranteed for every third-party shader.
 
@@ -147,10 +157,12 @@ See the project verification documentation for test environments, performance me
 - Compatibility with every third-party core shader and shader pack is not guaranteed.
 - Some advanced animation features are not yet implemented.
 - The experimental `mesh` backend accepts static world item models on devices with eight-lane subgroup support. Without the extension Mesh carriers are not drawn. Java GUI navigation uses models with the `gui` capability.
-- Native accepts 26.3 cuboid Euler rotations. Set `native_motion: true` for experimental rigid groups. Triangles, shear, flipbooks, emissive materials and dynamic scaling are rejected.
+- Native accepts 26.3 cuboid Euler rotations. Set `native_motion: true` for experimental rigid groups. Native supports [animated PNG sidecars](MODEL_OPTIONS_EN.md#external-png-animations) and decomposable positive scaling. Triangles, shear, reflections and emissive materials are rejected.
 - The lightmap alpha data side channel is an experimental build option disabled by default and still requires OpenGL and Vulkan client validation.
 - New models and animations still require rebuilding and loading the resource pack.
-- Production conversion and `/modelcore convert` use the embedded Java compiler. Python, NumPy, Pillow and a client JAR are no longer required. Python remains a reference compiler and differential-testing baseline; see [Java compiler](docs/JAVA_COMPILER.md) for current coverage.
+- Production conversion and `/modelcore admin convert` use the embedded Java compiler. Python, NumPy, Pillow and a client JAR are no longer required. Python remains a reference compiler and differential-testing baseline; see [Java compiler](docs/JAVA_COMPILER.md) for current coverage.
+- `build-resource-pack.cmd` invokes the Java CLI by default. `build --profile native-only` emits a complete Native deployment without ModelCore core shaders. The Python command remains available as a reference entry point.
+- The default target is 26.3. Native-only builds target each of the 14 releases from 1.21.5 through 26.4.1 individually. Ray, Mesh and Shader Composer still require 26.3. See [target versions and display contexts](docs/JAVA_COMPILER_EN.md#native-target-versions).
 - Runtime parameters are limited by the data channels exposed by the vanilla client.
 - The server cannot obtain arbitrary continuous pointer coordinates. Hover hints remain client-side. Interaction state is reconstructed from studio icon hits.
 - Low-end GPUs and additional hardware configurations still require further testing.

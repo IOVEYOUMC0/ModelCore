@@ -44,9 +44,8 @@ final class ModelCoreStorage {
         Path folder = published(plugin);
         if (!plugin.getConfig().getBoolean("converter.enabled") || folder == null
                 || !data(plugin).equals(folder.getParent())) return false;
-        return Files.exists(folder.resolve("build.json"))
-            || (!plugin.getConfig().getString("converter.resource-pack.url", "").isBlank()
-                && Files.exists(folder.resolve("models.tsv")));
+        // An external pack manager still needs the validated motion tracks and capabilities.
+        return Files.exists(folder.resolve("build.json")) || Files.exists(folder.resolve("models.tsv"));
     }
 
     static boolean defer(Path file) {

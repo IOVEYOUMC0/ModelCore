@@ -130,12 +130,15 @@ class Bench:
                     "rendertype_outline": pack.program("rendertype_outline", ())}
         cls.place().save(work / "atlas.png")
         Image.new("RGBA", (16, 16), (255,) * 4).save(work / "white.png")
+        Image.new("RGBA", (64, 64), (255, 0, 0, 255)).save(work / "skin.png")
         jobs = []
         for name, program, size, vertices, blocks, options in cls.jobs:
-            samplers = {"Sampler0": "atlas", "Sampler1": "white", "Sampler2": "white"}
+            options = options.copy()
+            samplers = {"Sampler0": options.pop("texture", "atlas"), "Sampler1": "white", "Sampler2": "white"}
             draw = gl.draw(program, vertices(), samplers, blocks, **{"blend": False, **options})
             jobs.append(dict(name=name, width=size[0], height=size[1], draws=[draw], want_depth=program == "item"))
-        _, cls.images, cls.depths = gl.run(programs, {"atlas": work / "atlas.png", "white": work / "white.png"}, jobs, work / "gl")
+        textures = {key: work / f"{key}.png" for key in ("atlas", "white", "skin")}
+        _, cls.images, cls.depths = gl.run(programs, textures, jobs, work / "gl")
 
 
 Subject.uv = lambda s: (s.place[0] / ATLAS, s.place[1] / ATLAS, (s.place[0] + s.place[2]) / ATLAS, (s.place[1] + s.place[3]) / ATLAS)
@@ -382,6 +385,38 @@ class GuiTest(Rendered):
     def test_studio(self):
         for i, (angle, zoom) in enumerate(self.STUDIO):
             self.check_camera(f"studio_{i}", (160, 92), (144, 144), angle / 24, .6 + .1 * zoom)
+
+    HEAD_TAGS = {
+        "portrait": (41, 212, 128), "studio": (44, 128, 4), "slim_wave": (44, 151, 128 | 64 | 16),
+        "hat": (44, 128, 4), "ordinary": (255, 255, 255), "old_fixed": (42, 128, 4),
+        "old_slider": (43, 128, 4), "angle": (44, 152, 4), "reserved": (44, 160, 4),
+        "zoom": (44, 128, 17), "pose": (44, 128, 96),
+    }
+
+    @classmethod
+    def plan_player_heads(cls):
+        # 26.3 PlayerGlyphProvider uses separate 8px quads for face and hat.
+        for name, tag in cls.HEAD_TAGS.items():
+            u = 40 if name == "hat" else 8
+            uv = (u / 64, 8 / 64, (u + 8) / 64, 16 / 64)
+            quad = gl.quad(150, 5, 8, 8, uv, [c / 255 for c in tag] + [1])
+            Bench.jobs.append((f"head_{name}", "text", cls.WINDOW, lambda q=quad: q,
+                               gl.gui_blocks(*cls.WINDOW, .37), dict(texture="skin")))
+
+    def test_player_head_studio_and_vanilla_fallback(self):
+        for name in self.HEAD_TAGS:
+            image = Bench.images[f"head_{name}"]
+            expected = np.zeros(self.WINDOW[::-1], bool)
+            if name in ("studio", "slim_wave"):
+                expected[20:164, 84:236] = True
+                self.assertEqual(tuple(image[92, 160, 1:3]), (0, 0), name)
+                self.assertGreater(image[92, 160, 0], 128, name)
+            elif name == "portrait":
+                expected[6:122, 92:216] = True
+            else:
+                expected[5:13, 150:158] = True
+            np.testing.assert_array_equal(image[..., 3] > 0, expected, err_msg=name)
+        self.assertFalse(np.array_equal(Bench.images["head_studio"], Bench.images["head_slim_wave"]))
 
 class WorldTest(Rendered):
     """Item displays in the level pass."""

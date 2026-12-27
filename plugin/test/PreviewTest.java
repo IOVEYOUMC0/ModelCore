@@ -210,7 +210,8 @@ public final class PreviewTest {
                 List<Action> actions = List.of(Action.YAW_LEFT, Action.ZOOM_OUT, Action.ZOOM_IN, Action.YAW_RIGHT);
                 for (int i = 0; i < actions.size(); ++i) {
                     Cell icon = studio.controls().get(i);
-                    check(icon.style().clickEvent().equals(ClickEvent.custom(page.bind(actions.get(i))))
+                    check(icon.style().clickEvent().equals(ClickEvent.custom(page.bind(actions.get(i)),
+                            net.kyori.adventure.nbt.api.BinaryTagHolder.binaryTagHolder("{}")))
                         && icon.style().hoverEvent() != null, label + " studio icon " + actions.get(i));
                 }
                 check(studio.caption().style().clickEvent() == null && studio.caption().style().hoverEvent() == null,
@@ -329,7 +330,8 @@ public final class PreviewTest {
             Action action = actions.get(seen);
             Cell picture = row.sprites().get(seen++);
             boolean main = action == Action.OPEN_DIALOG;
-            check(child.style().clickEvent().equals(ClickEvent.custom(page.bind(action))), "correct picture action " + action);
+            check(child.style().clickEvent().equals(ClickEvent.custom(page.bind(action),
+                    net.kyori.adventure.nbt.api.BinaryTagHolder.binaryTagHolder("{}"))), "correct picture action " + action);
             check((child.style().hoverEvent() != null) == !main, "only side cards have tooltips " + action);
             int size = main ? 90 : 54;
             Rect old = Rect.bitmap(x, size, size, main ? 7 : -11);
@@ -354,6 +356,11 @@ public final class PreviewTest {
         PreviewCamera zoom = angle.axis(false).step(12);
         check(!zoom.rotate() && zoom.angle() == 23 && zoom.percent() == 220, "direct zoom reaches maximum");
         check(zoom.step(1).percent() == 220 && zoom.step(-32).percent() == 60, "zoom clamps");
+        var minimum = zoom.step(-32);
+        check(zoom.sameView(zoom.axis(true).apply(Action.ZOOM_IN))
+            && minimum.sameView(minimum.apply(Action.ZOOM_OUT)), "clamped zoom retains the open studio");
+        check(!zoom.sameView(zoom.apply(Action.ZOOM_OUT))
+            && !minimum.sameView(minimum.apply(Action.YAW_RIGHT)), "visible camera changes refresh the studio");
         check(start.apply(Action.YAW_LEFT).equals(start.axis(true).step(-1))
             && start.apply(Action.ZOOM_IN).equals(start.axis(false).step(1))
             && start.apply(Action.TURN) == null, "direct action mapping");
