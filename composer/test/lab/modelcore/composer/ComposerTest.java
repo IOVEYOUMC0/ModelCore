@@ -106,6 +106,10 @@ public final class ComposerTest {
     private static void json() {
         String text = "{\"a\": [1, 2.50, -3e2], \"文字\": {\"b\\n\\u00e9\\\"\": null}, \"c\": [true, {\"d\": \"\\\\\"}], \"e\": []}";
         Object value = Json.parse(text);
+        var numbers = (List<?>) ((Map<?, ?>) value).get("a");
+        check(numbers.get(0) instanceof Integer, "integer JSON values use compact numbers");
+        check(numbers.get(1) instanceof java.math.BigDecimal && numbers.get(2) instanceof java.math.BigDecimal,
+            "fractional JSON values retain decimal precision");
         same(value, Json.parse(Json.write(value)));
         same(value, Json.parse("\uFEFF" + text));
         for (String broken : List.of("", "{", "{\"a\"}", "[1,]", "[1 2]", "\"\\x\"", "nul", "{} x", "\"", "\"\\u12\"", "[".repeat(3000))) {
@@ -206,7 +210,7 @@ public final class ComposerTest {
     private static void injection() throws Exception {
         Map<String, String> module = module();
         Adapter adapter = Adapter.of("26.3");
-        Preprocessor.Includes includes = id -> module.get(id.startsWith("modelcore:") ? "assets/modelcore/shaders/include/" + id.substring("modelcore:".length()) : "modelcore/vanilla/include/" + id.substring(10));
+        Preprocessor.Includes includes = id -> module.get(id.startsWith("modelcore:") ? "assets/modelcore/shaders/include/" + id.substring("modelcore:".length()) : "modelcore/vanilla/include/" + id.substring("minecraft:".length()));
         Adapter.Program text = adapter.programs.get("core/text");
         String vsh = module.get("modelcore/vanilla/core/text.vsh"), fsh = module.get("modelcore/vanilla/core/text.fsh");
         for (String end : List.of("", "\n", "\n\n", "\r\n", " // no line end", "\n// ends with \\")) for (String line : List.of("\n", "\r\n")) {
@@ -284,7 +288,7 @@ public final class ComposerTest {
     private static void fuzz() {
         Map<String, String> module = module();
         Adapter adapter = Adapter.of("26.3");
-        Preprocessor.Includes includes = id -> module.get(id.startsWith("modelcore:") ? "assets/modelcore/shaders/include/" + id.substring("modelcore:".length()) : "modelcore/vanilla/include/" + id.substring(10));
+        Preprocessor.Includes includes = id -> module.get(id.startsWith("modelcore:") ? "assets/modelcore/shaders/include/" + id.substring("modelcore:".length()) : "modelcore/vanilla/include/" + id.substring("minecraft:".length()));
         Random random = new Random(7);
         String[] scraps = {"{", "}", "(", ")", ";", "\n#if 1\n", "\n#endif\n", "\n#else\n", "/*", "*/", "//", "\\\n", "\"", "#", "[", "]", ",", "\n#define main x\n", "layout(", "main", "\r", "\u0000", "é",
             "in", "vec4", "=", "##", "\n#define vec2(a) a##a a\n", "\n#define out in\n", "[2]", "const int N = 1e3;", "struct S { vec4 a[3]; } s;", "uniform B { vec4 c; } b;", "\n#include <minecraft:fog.glsl>\n", "\n#undef main\n", "struct", "0x", "1e+"};

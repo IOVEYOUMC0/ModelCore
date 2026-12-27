@@ -24,8 +24,10 @@ final class NativeDisplays {
     private final Map<String,Integer> charges=new HashMap<>();
     private int count;
     private final List<Group> due=new ArrayList<>();
-    private record Viewer(Player player, Location location) {}
-    private final Map<World,List<Viewer>> viewers=new IdentityHashMap<>();
+    private final Map<Player,Location> viewers=new IdentityHashMap<>();
+    private final Frame frame=new Frame();
+    private final double margin,angularError;
+    private final int maxInterval;
 
     NativeDisplays(Plugin plugin,PackPublisher packs,ExternalDisplays quota) {
         this.plugin=plugin;
@@ -34,6 +36,11 @@ final class NativeDisplays {
         var c=plugin.getConfig();
         policy=new NativeMotion.Policy(c.getInt("native-motion.max-entities-per-model",64),
             c.getDouble("native-motion.updates-per-second",10),c.getDouble("native-motion.distance",48));
+        margin=c.getDouble("native-motion.hysteresis",Math.min(2,policy.lodDistance()/10));
+        angularError=c.getDouble("native-motion.adaptive-error-mrad",0)/1000;
+        maxInterval=c.getInt("native-motion.max-interval",8);
+        if(!(margin>=0 && margin<policy.lodDistance()/4 && angularError>=0 && angularError<=.05)
+            || maxInterval<1 || maxInterval>40) throw new IllegalArgumentException("Invalid Native LOD settings");
         total=c.getInt("native-motion.max-entities-total",256);
         if(total<1) throw new IllegalArgumentException("Invalid Native display budget");
     }
@@ -62,7 +69,7 @@ final class NativeDisplays {
 
     NativeDisplay place(String owner,Plugin source,Location at,Catalog.Model model,NativeRig rig,
                         DisplayAnimation animation,float scale) {
-        if(!source.isEnabled()) throw new IllegalStateException("Owner disabled");
+        if(!plugin.isEnabled() || !source.isEnabled()) throw new IllegalStateException("Owner disabled");
         at.checkFinite();
         Objects.requireNonNull(at.getWorld());
         ApiBridge.animation(model,animation.animation());
@@ -76,29 +83,53 @@ final class NativeDisplays {
         groups.add(group);
         try {
             group.spawn();
-            if(!source.isEnabled() || !group.isAlive()) throw new IllegalStateException("Native spawn cancelled");
+            if(!plugin.isEnabled() || !source.isEnabled() || !group.isAlive()) throw new IllegalStateException("Native spawn cancelled");
             return group;
         } catch(RuntimeException | Error e) {
-            group.remove();
+            group.retire(null,NativeDisplay.Reason.FAILURE);
             throw e;
         }
     }
+    void unload(World world) {
+        for(var group:List.copyOf(groups)) if(group.world==world)
+            group.retire(null,NativeDisplay.Reason.PART_LOST);
+    }
     void removed(UUID id) {
         var g=byEntity.get(id);
-        if(g!=null) g.retire(id);
+        if(g!=null) g.retire(id,NativeDisplay.Reason.PART_LOST);
     }
-    int clear(String owner) {
+    void migrate(ArtifactStore.Build old,ArtifactStore.Build next) {
+        for(var g:List.copyOf(groups)) {
+            String id=g.model.id();
+            int index=next.catalog().find(id);
+            if(g.rig==next.rigs().get(id)) continue;
+            if(index<0 || !g.model.equals(next.catalog().get(index)) || !next.rigs().containsKey(id)
+                    || !Objects.equals(old.rigVersions().get(id),next.rigVersions().get(id))) {
+                g.retire(null,NativeDisplay.Reason.RESOURCE_CHANGED);
+            } else {
+                // Avoid pinning every earlier generation when handles have different creation times.
+                g.rig=next.rigs().get(id);
+            }
+        }
+    }
+    int clear(String owner) { return clear(owner,NativeDisplay.Reason.REMOVED); }
+    int clear(String owner,NativeDisplay.Reason reason) {
         int result=0;
         for(var g:List.copyOf(groups)) if(owner==null || owner.equals(g.owner)) {
             result+=g.rig.groups();
-            g.remove();
+            g.retire(null,reason);
         }
         return result;
     }
-    private List<Viewer> locations(World world) {
-        var result=new ArrayList<Viewer>();
-        for(var player:world.getPlayers()) if(packs.ready(player)) result.add(new Viewer(player,player.getLocation()));
-        return result;
+    enum Band { NEAR, FAR, ASLEEP }
+    static Band band(double distance,double limit,double margin,Band previous) {
+        if(distance>limit+(previous==Band.ASLEEP || previous==null?0:margin)) return Band.ASLEEP;
+        double boundary=limit*.5+(previous==Band.NEAR?margin:previous==Band.FAR?-margin:0);
+        return distance>boundary?Band.FAR:Band.NEAR;
+    }
+    static int interval(int base,int cap,double radians,double distance,double speedPerTick) {
+        if(radians==0 || base>=cap || !(speedPerTick>0)) return base;
+        return Math.max(base,Math.min(cap,(int)(distance*radians/speedPerTick)));
     }
     void tick() {
         if(groups.isEmpty()) return;
@@ -106,26 +137,62 @@ final class NativeDisplays {
             for(var g:groups) if(g.next!=Long.MAX_VALUE && g.world.getGameTime()>=g.next) due.add(g);
             for(var g:due) if(groups.contains(g)) {
                 try {
+                    var first=g.entities.getFirst();
+                    if(!first.isValid()) { g.retire(null,NativeDisplay.Reason.PART_LOST); continue; }
                     double min=Double.POSITIVE_INFINITY;
-                    // Group visibility is changed atomically for every part by visible().
-                    for(var p:viewers.computeIfAbsent(g.world,this::locations)) {
-                        double distance=p.location.distanceSquared(g.at);
-                        if(distance<min && p.player.canSee(g.entities.getFirst())) min=distance;
+                    // All parts share a chunk, visibility and view range. Paper already indexes their trackers.
+                    for(var player:first.getTrackedBy()) {
+                        if(!packs.ready(player) || !player.canSee(first) || player.getWorld()!=g.world) continue;
+                        var location=viewers.computeIfAbsent(player,Player::getLocation);
+                        min=Math.min(min,location.distanceSquared(g.at));
                     }
-                    int ticks=Double.isFinite(min)?policy.ticks(Math.sqrt(min)):0;
-                    long now=g.world.getGameTime();
-                    if(ticks==0) { g.next=now+10; g.sleeping=true; continue; }
-                    var state=g.state(now);
-                    boolean snap=g.sleeping || state.progress()<g.previous;
-                    g.draw(state.progress(),snap?0:ticks,false);
-                    g.sleeping=false;
-                    g.next=state.finished()?Long.MAX_VALUE:now+ticks;
+                    g.advance(g.world.getGameTime(),Math.sqrt(min));
                 } catch(RuntimeException error) {
+                    frame.clear();
                     plugin.getLogger().warning("Retiring Native group "+g.model.id()+": "+error);
-                    g.remove();
+                    g.retire(null,NativeDisplay.Reason.FAILURE);
                 }
             }
-        } finally { viewers.clear(); due.clear(); }
+        } finally { viewers.clear(); due.clear(); frame.clear(); }
+    }
+
+    // One bounded, tick-local entry for adjacent synchronized instances. Never share an
+    // entity, delivery state or playback clock. Published transformations are never mutated.
+    private static final class Frame {
+        final float[][] values=new float[NativeRig.MAX_GROUPS][10];
+        final Transformation[] transforms=new Transformation[NativeRig.MAX_GROUPS];
+        final Vector3f offset=new Vector3f();
+        final Quaternionf parent=new Quaternionf();
+        NativeRig rig;
+        int clip;
+        double phase;
+        float scale;
+
+        boolean prepare(Group group,int clip,double phase) {
+            if(rig==group.rig && this.clip==clip && this.phase==phase && scale==group.scale &&
+                offset.equals(group.offset) && parent.equals(group.parent)) return true;
+            clear();
+            rig=group.rig;
+            this.clip=clip;
+            this.phase=phase;
+            scale=group.scale;
+            offset.set(group.offset);
+            parent.set(group.parent);
+            return false;
+        }
+        void clear() {
+            if(rig!=null) Arrays.fill(transforms,0,rig.groups(),null);
+            rig=null;
+        }
+    }
+
+    static boolean same(float[] v,float[] last,int a) {
+        boolean direct=true,opposite=true;
+        for(int i=0;i<10;i++) {
+            if(i<3 || i>6) { if(v[i]!=last[a+i]) return false; }
+            else { direct&=v[i]==last[a+i]; opposite&=v[i]==-last[a+i]; }
+        }
+        return direct || opposite;
     }
 
     private final class Group implements NativeDisplay {
@@ -133,12 +200,17 @@ final class NativeDisplays {
         final Location at;
         final World world;
         final Catalog.Model model;
-        final NativeRig rig;
+        NativeRig rig;
         final List<ItemDisplay> entities=new ArrayList<>();
-        final float[] value=new float[7];
+        final float[] scratch=new float[10],last;
+        final Quaternionf parent=new Quaternionf();
+        final Vector3f offset=new Vector3f();
+        java.util.function.Consumer<Reason> listener;
+        boolean interpolate=true;
+        Band band;
+        boolean seam;
         long start,next,elapsed;
-        boolean sleeping;
-        double previous;
+        double speed;
         float scale;
         DisplayAnimation animation,resume;
         AnimationInfo timing;
@@ -146,6 +218,7 @@ final class NativeDisplays {
         Group(String owner,Location at,Catalog.Model model,NativeRig rig,DisplayAnimation animation,float scale) {
             this.owner=owner; this.at=at; this.world=at.getWorld(); this.model=model;
             this.rig=rig; this.animation=animation; this.scale=scale;
+            last=new float[10*rig.groups()];
             timing=ApiBridge.animationInfo(model,animation.animation());
             start=world.getGameTime();
         }
@@ -177,29 +250,76 @@ final class NativeDisplays {
         }
         void bounds(ItemDisplay e) {
             packs.bounds(e,model,scale);
-            e.setViewRange(Math.max(e.getViewRange(),(float)(policy.lodDistance()/64)));
+            if(!offset.equals(0,0,0) || !parent.equals(0,0,0,1)) {
+                e.setDisplayHeight(0);
+                e.setDisplayWidth(0);
+            }
+            e.setViewRange(Math.max(e.getViewRange(),(float)((policy.lodDistance()+margin)/64)));
+        }
+        void advance(long now,double distance) {
+            Band old=band;
+            band=band(distance,policy.lodDistance(),margin,old);
+            if(band==Band.ASLEEP) { next=now+10; return; }
+            int base=policy.ticks(band==Band.NEAR?0:policy.lodDistance());
+            int ticks=interval(base,maxInterval,angularError,distance,speed);
+            var current=state(now);
+            if(current.finished() || old==Band.ASLEEP || seam) {
+                draw(current.progress(),0,false);
+                seam=false;
+                next=current.finished()?Long.MAX_VALUE:now+1;
+                return;
+            }
+            // Drive the client towards the next sample, not the already elapsed one. Never blend
+            // over a clip seam, even when a short clip wraps multiple times during the interval.
+            double remaining=(1-current.progress())*timing.seconds()*20/animation.speed().factor();
+            int untilEnd=Math.max(1,(int)Math.ceil(remaining-1e-9));
+            boolean loop=animation.playback()==DisplayAnimation.Playback.LOOP ||
+                animation.playback()==DisplayAnimation.Playback.DEFAULT &&
+                timing.defaultPlayback()==DisplayAnimation.Playback.LOOP;
+            boolean closed=loop && rig.closed(animation.animation());
+            // A closed loop has identical endpoints. Keep its cadence even if the first
+            // packet went out one tick after spawn, avoiding an extra update at the seam.
+            if(!closed) ticks=Math.min(ticks,untilEnd);
+            if(!interpolate) draw(current.progress(),0,false);
+            else if(!closed && ticks==untilEnd) draw(1,ticks,false);
+            else draw(state(now+ticks).progress(),ticks,false);
+            next=now+ticks;
+            seam=!closed && ticks==untilEnd;
         }
         void draw(double phase,int ticks,boolean all) {
+            int clip=animation.animation();
+            boolean reuse=!all && frame.prepare(this,clip,phase);
             for(int i=0;i<entities.size();i++) {
-                if(!all && !rig.moving(i)) continue;
+                if(!all && !rig.changes(clip,i)) continue;
                 var e=entities.get(i);
-                rig.pose(animation.animation(),i,phase,value);
-                var rotation=new Quaternionf(value[3],value[4],value[5],value[6]).normalize();
-                var translation=new Vector3f(value[0],value[1],value[2]).mul(scale);
-                e.setInterpolationDuration(ticks);
+                var value=all?scratch:frame.values[i];
+                if(!reuse) rig.pose(clip,i,phase,value);
+                int a=10*i;
+                if(!all && same(value,last,a)) continue;
+                System.arraycopy(value,0,last,a,10);
+                var transform=all?null:frame.transforms[i];
+                if(transform==null) {
+                    var rotation=new Quaternionf(parent).mul(value[3],value[4],value[5],value[6]).normalize();
+                    var translation=new Vector3f(value[0],value[1],value[2]).mul(scale).rotate(parent).add(offset);
+                    transform=new Transformation(translation,rotation,new Vector3f(value[7],value[8],value[9]).mul(scale),new Quaternionf());
+                    if(!all) frame.transforms[i]=transform;
+                }
+                if(e.getInterpolationDuration()!=ticks) e.setInterpolationDuration(ticks);
                 e.setInterpolationDelay(0);
-                e.setTransformation(new Transformation(translation,rotation,new Vector3f(scale),new Quaternionf()));
+                e.setTransformation(transform);
             }
-            previous=phase;
         }
         PlaybackMath.State state(long now) { return PlaybackMath.at(timing,animation,start,now); }
-        void reset() {
+        void reset() { reset(0); }
+        void reset(int ticks) {
             long now=world.getGameTime();
             var value=state(now);
-            draw(value.progress(),0,true);
-            next=animation.speed()==DisplayAnimation.Speed.PAUSED || value.finished() || timing.seconds()==0
-                ?Long.MAX_VALUE:now+policy.ticks(0);
-            sleeping=false;
+            draw(value.progress(),ticks,true);
+            speed=timing.seconds()==0?0:rig.speed(animation.animation(),packs.radius(model))*scale*animation.speed().factor()/(20*timing.seconds());
+            next=animation.speed()==DisplayAnimation.Speed.PAUSED || value.finished() || timing.seconds()==0 || speed==0
+                ?Long.MAX_VALUE:now+Math.max(1,ticks);
+            band=null;
+            seam=false;
         }
         void requireAlive() {
             ExternalDisplays.requireMain();
@@ -245,13 +365,53 @@ final class NativeDisplays {
             for(var e:entities) bounds(e);
             reset();
         }
+        public void onRetire(java.util.function.Consumer<Reason> listener) {
+            requireAlive();
+            this.listener=Objects.requireNonNull(listener);
+        }
+        public void interpolate(boolean enabled) {
+            requireAlive();
+            if(interpolate!=enabled) { interpolate=enabled; reset(); }
+        }
+        public void transform(org.joml.Vector3fc translation,org.joml.Quaternionfc rotation,float scale,int ticks) {
+            requireAlive();
+            if(ticks<0 || ticks>59 || !translation.isFinite() || !rotation.isFinite() ||
+                !(rotation.lengthSquared()>1e-12f) || !Float.isFinite(rotation.lengthSquared()))
+                throw new IllegalArgumentException("Invalid Native parent transform");
+            this.scale=WorldPreview.scale(scale);
+            offset.set(translation);
+            parent.set(rotation).normalize();
+            for(var e:entities) bounds(e);
+            reset(ticks);
+        }
+        public boolean move(Location location,int ticks) {
+            requireAlive();
+            var target=location.clone();
+            target.checkFinite();
+            if(ticks<0 || ticks>59 || target.getWorld()!=world ||
+                !world.isChunkLoaded(target.getBlockX()>>4,target.getBlockZ()>>4))
+                throw new IllegalArgumentException("Native move needs a loaded chunk in the same world and 0..59 ticks");
+            try {
+                for(var e:entities) {
+                    e.setTeleportDuration(ticks);
+                    if(!e.teleport(target.clone()) || !groups.contains(this) || !e.isValid()) {
+                        retire(null,Reason.FAILURE);
+                        return false;
+                    }
+                    bounds(e);
+                }
+                at.setX(target.getX()); at.setY(target.getY()); at.setZ(target.getZ());
+                if(next!=Long.MAX_VALUE) next=world.getGameTime();
+                return true;
+            } catch(RuntimeException | Error error) { retire(null,Reason.FAILURE); throw error; }
+        }
         public void visible(Player viewer,boolean show) {
             requireAlive();
             for(var e:entities) packs.visible(e,viewer,show);
-            if(show && sleeping) next=world.getGameTime();
+            if(show && band==Band.ASLEEP) next=world.getGameTime();
         }
-        public void remove() { ExternalDisplays.requireMain(); retire(null); }
-        void retire(UUID removed) {
+        public void remove() { ExternalDisplays.requireMain(); retire(null,Reason.REMOVED); }
+        void retire(UUID removed,Reason reason) {
             if(!groups.remove(this)) return;
             count-=rig.groups();
             charges.compute(owner,(k,n)->n==rig.groups()?null:n-rig.groups());
@@ -259,7 +419,13 @@ final class NativeDisplays {
                 byEntity.remove(e.getUniqueId());
                 packs.forget(e.getUniqueId());
             }
-            for(var e:entities) if(!e.getUniqueId().equals(removed) && e.isValid()) e.remove();
+            for(var e:entities) try {
+                if(!e.getUniqueId().equals(removed) && e.isValid()) e.remove();
+            } catch(RuntimeException ex) { plugin.getLogger().warning("Cannot remove Native part: "+ex); }
+            var callback=listener;
+            listener=null;
+            if(callback!=null) try { callback.accept(reason); }
+            catch(RuntimeException | LinkageError ex) { plugin.getLogger().warning("Native retirement callback: "+ex); }
         }
     }
 }

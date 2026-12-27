@@ -147,6 +147,9 @@ final class Molang {
             String key=id.replaceFirst("^(query|variable|q|v)\\.","");
             Object value=params.getOrDefault(id,params.get(key));
             if(value==null) value=params.get(canonical(id));
+            if(value==null && canonical(id).startsWith("query."))
+                throw new IllegalArgumentException("Runtime query "+canonical(id)+
+                    " needs an explicit numeric molang."+canonical(id)+" binding. It is frozen at compile time");
             require(value!=null,"Unknown compile-time parameter "+id);
             double v=num(value); return (t,life)->v;
         }

@@ -22,7 +22,9 @@ import static lab.modelcore.compiler.Data.*;
  * the Paper coordinator, a build tool, or the standalone command line.
  */
 public final class PackBuilder {
-    public static final String VERSION = "2.0.0-java-7";
+    /** Public product name used by the compiler and generated reports. */
+    public static final String PRODUCT_NAME = "ModelCore";
+    public static final String VERSION = "2.0.0-java-8";
     public static final String PACK = "ModelCore.zip";
     public static final String MODULE = "ModelCore-module.zip";
     public static final String CATALOG = "models.tsv";
@@ -246,8 +248,13 @@ public final class PackBuilder {
             var allowed=Set.of("id","name","file","texture","geometry","animation_file","attach","molang","seed",
                 "animation","layers","blend","animations","duration","loop_mode","raw_keyframes","visibility",
                 "pitch","yaw","spin","fov","accent","background","opacity","border","pedestal","scale","offset",
-                "views","light","world","tolerance","window","max_size","cull","backend","lighting","texture_clock","native_motion");
+                "views","light","world","tolerance","window","max_size","cull","backend","lighting","texture_clock","native_motion","native_group_error","native_variant");
             for(String key:row.keySet()) require(allowed.contains(key),"Unsupported model option "+key);
+            boolean dual=row.containsKey("native_variant");
+            if(dual) require("ray".equals(str(row,"backend","ray")) && Set.of("motion","static").contains(row.get("native_variant")),
+                "native_variant requires a Ray model and motion or static");
+            require(!row.containsKey("native_group_error") || flag(row,"native_motion",false) || "motion".equals(row.get("native_variant")),
+                "native_group_error requires native_motion=true");
             require(!flag(row,"native_motion",false) || "native".equals(row.get("backend")),
                 "native_motion requires backend=native");
             String tag = str(row,"id","").toLowerCase(Locale.ROOT), label = str(row,"name","").strip();
@@ -260,6 +267,17 @@ public final class PackBuilder {
                     && (file.endsWith(".bbmodel") || file.endsWith(".geo.json") || file.equals("pack/courier.json")),
                     "unsafe or unsupported model path: " + file);
             models.add(new Model(tag,label,file,row));
+            if(dual) {
+                String id=tag+".native";
+                require(TAG.matcher(id).matches() && names.add(id),"invalid or duplicate Native variant: "+id);
+                var variant=new LinkedHashMap<>(row);
+                variant.put("id",id);
+                variant.put("backend","native");
+                variant.put("native_motion","motion".equals(variant.remove("native_variant")));
+                row.remove("native_group_error");
+                models.add(new Model(id,label,file,variant));
+            }
+            require(models.size()<=512,"Too many models including variants");
         }
         return List.copyOf(models);
     }
@@ -273,38 +291,43 @@ public final class PackBuilder {
         boolean complete=false;
         try {
             var completedTasks=new ExecutorCompletionService<Integer>(pool);
-            for (int i = 0; i < models.size(); i++) {
-                int index = i;
+            int tasks=0;
+            for (int i=0;i<models.size();) {
+                int first=i;
+                int count=models.get(i).options().containsKey("native_variant")?2:1;
+                i+=count;
+                tasks++;
                 completedTasks.submit(() -> {
                     var worker=budget.worker(jobs);
-                    try(var scope=worker.enter()) {
+                    var model=models.get(first);
+                    try(var scope=worker.enter();var input=new Inputs(root,worker)) {
                         worker.check();
-                        var model = models.get(index);
-                        var prepared=compileModel(root,model,options,worker,new ModelCache(options.cache(),worker));
-                        Product product=prepared.product();
-                        byte[] pixels=prepared.png();
-                        var row = new LinkedHashMap<String,Object>(product.report());
-                        row.put("file",model.file());
-                        row.put("sprite","modelcore:item/"+model.tag());
-                        row.put("tile_version",5);
-                        long retained=2L*pixels.length+4096L*rows(product.model(),"elements").size()
-                            +16384L+1024L*rows(row,"motion_groups").size()+2048L*rows(row,"animations").size();
-                        for(var track:rows(sub(row,"native_motion"),"tracks")) retained+=8L*((String)track).length();
-                        var normalized = new Product(null,product.item(),product.model(),row);
-                        var hold=budget.reserve(retained);
-                        out[index] = new Built(model,normalized,pixels,prepared.cached(),hold);
-                        return index;
+                        var scene=new ModelReader(input,input.local(root,model.file()),model.options()).load();
+                        var cache=new ModelCache(options.cache(),worker);
+                        var warnings=count==1?null:List.copyOf(scene.warnings);
+                        // Both encoders share the parsed scene, decoded textures and input dependency list.
+                        // Only the normalized products outlive the worker.
+                        for(int index=first;index<first+count;index++) {
+                            if(index!=first) {
+                                scene.warnings.clear();
+                                scene.warnings.addAll(warnings);
+                            }
+                            var selected=models.get(index);
+                            var prepared=compileModel(input,scene,selected,options,worker,cache);
+                            out[index]=retain(selected,prepared,budget);
+                        }
+                        return first;
                     }
                 });
             }
-            int completed = 0;
-            for (int i = 0; i < models.size(); i++) {
+            int completed=0;
+            for(int i=0;i<tasks;i++) {
                 try {
                     var finished=completedTasks.poll(budget.remaining(),TimeUnit.NANOSECONDS);
                     if(finished==null) throw new TimeoutException();
-                    int index=finished.get();
-                    completed++;
-                    progress.update(completed, models.size(), models.get(index).tag());
+                    int first=finished.get();
+                    int count=models.get(first).options().containsKey("native_variant")?2:1;
+                    for(int k=0;k<count;k++) progress.update(++completed,models.size(),models.get(first+k).tag());
                 } catch (TimeoutException error) {
                     throw new CancellationException("Build timed out");
                 } catch (InterruptedException error) {
@@ -332,49 +355,66 @@ public final class PackBuilder {
         return List.of(out);
     }
 
-    private static Prepared compileModel(Path root,Model model,Options options,Budget worker,
+    private static Built retain(Model model,Prepared prepared,Budget budget) {
+        Product product=prepared.product();
+        byte[] pixels=prepared.png();
+        var row = new LinkedHashMap<String,Object>(product.report());
+        if(model.options().containsKey("native_variant")) {
+            row.put("native_variant",model.tag()+".native");
+            row.put("capabilities",merge(sub(row,"capabilities"),map("native_variant",true)));
+        }
+        row.put("file",model.file());
+        row.put("sprite","modelcore:item/"+model.tag());
+        row.put("tile_version",5);
+        long retained=2L*pixels.length+4096L*rows(product.model(),"elements").size()
+            +16384L+1024L*rows(row,"motion_groups").size()+2048L*rows(row,"animations").size();
+        for(var track:rows(sub(row,"native_motion"),"tracks")) retained+=8L*((String)track).length();
+        if(row.containsKey("warnings")) row.put("warnings",List.copyOf(rows(row,"warnings")));
+        var normalized = new Product(null,product.item(),product.model(),row);
+        var hold=budget.reserve(retained);
+        return new Built(model,normalized,pixels,prepared.cached(),hold);
+    }
+
+    private static Prepared compileModel(Inputs input,Scene scene,Model model,Options options,Budget worker,
                                          ModelCache cache) throws IOException {
-        try(var input=new Inputs(root,worker)) {
-            var scene=new ModelReader(input,input.local(root,model.file()),model.options()).load();
-            String hash=ModelCache.key(input,model.options(),options.raySteps());
-            var entry=cache.read(hash);
-            if(entry!=null) return new Prepared(entry.product(),entry.png(),true);
-            long records=scene.triangles.size()+6L*scene.boxes.size();
-            long bytes=switch(str(model.options(),"backend","ray")) {
-                case "native" -> nativeBytes(scene);
-                case "mesh" -> (8L<<20)+records*4000;
-                default -> (8L<<20)+records*480;
-            };
-            try(var workspace=worker.reserve(bytes)) {
-                Product product;
-                if("native".equals(str(model.options(),"backend","ray"))) {
-                    product=NativeModel.compile(model.tag(),scene,model.options(),worker);
-                    var metadata=new LinkedHashMap<String,Object>(product.report());
-                    metadata.put("format",scene.format);
-                    metadata.put("backend","native");
-                    metadata.put("size",List.of(product.image().getWidth(),product.image().getHeight()));
-                    metadata.put("tile_version",5);
-                    metadata.put("input_cubes",scene.boxes.size());
-                    metadata.put("primitives",scene.boxes.size());
-                    boolean motion=metadata.containsKey("native_motion");
-                    metadata.putIfAbsent("instances",scene.boxes.size());
-                    metadata.put("bones",scene.bones.size());
-                    metadata.put("native_elements",rows(product.model(),"elements").size());
-                    metadata.put("raster_faces",0);
-                    if(!motion) {
-                        metadata.put("animations",List.of(map("name","static","seconds",0,
-                            "rate",0,"playback_seconds",0,"mode","loop","windows",1,"world_bounds",metadata.get("world_bounds"))));
-                        metadata.put("pose",map("samples",1,"max_error",0,"tolerance",0));
-                    }
-                    metadata.put("warnings",scene.warnings);
-                    product=new Product(product.image(),product.item(),product.model(),metadata);
-                } else {
-                    product=new RayTile(scene,model.options(),worker).compile(model.tag());
+        String hash=ModelCache.key(input,model.options(),options.raySteps());
+        var entry=cache.read(hash);
+        if(entry!=null) return new Prepared(entry.product(),entry.png(),true);
+        long records=scene.triangles.size()+6L*scene.boxes.size();
+        long bytes=switch(str(model.options(),"backend","ray")) {
+            case "native" -> nativeBytes(scene);
+            case "mesh" -> (8L<<20)+records*4000;
+            default -> (8L<<20)+records*480;
+        };
+        try(var workspace=worker.reserve(bytes)) {
+            Product product;
+            if("native".equals(str(model.options(),"backend","ray"))) {
+                product=NativeModel.compile(model.tag(),scene,model.options(),worker);
+                var metadata=new LinkedHashMap<String,Object>(product.report());
+                metadata.put("format",scene.format);
+                metadata.put("backend","native");
+                metadata.put("size",List.of(product.image().getWidth(),product.image().getHeight()));
+                metadata.put("tile_version",5);
+                metadata.put("input_cubes",scene.boxes.size());
+                metadata.put("primitives",scene.boxes.size());
+                boolean motion=metadata.containsKey("native_motion");
+                metadata.putIfAbsent("instances",scene.boxes.size());
+                metadata.put("bones",scene.bones.size());
+                metadata.put("native_elements",rows(product.model(),"elements").size());
+                metadata.put("raster_faces",0);
+                if(!motion) {
+                    metadata.put("animations",List.of(map("name","static","seconds",0,
+                        "rate",0,"playback_seconds",0,"mode","loop","windows",1,"world_bounds",metadata.get("world_bounds"))));
+                    metadata.put("pose",map("samples",1,"max_error",0,"tolerance",0));
                 }
-                byte[] pixels=encode(product.image(),worker);
-                cache.write(hash,product,pixels);
-                return new Prepared(product,pixels,false);
+                metadata.put("warnings",scene.warnings);
+                product=new Product(product.image(),product.item(),product.model(),metadata);
+            } else {
+                product=new RayTile(scene,model.options(),worker).compile(model.tag());
             }
+            byte[] pixels=encode(product.image(),worker);
+            cache.write(hash,product,pixels);
+            return new Prepared(product,pixels,false);
         }
     }
 

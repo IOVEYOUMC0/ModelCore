@@ -27,6 +27,14 @@ final class PackPublisher implements Listener {
 
     void metadata(Map<String, lab.modelcore.api.ModelDetails> details) { this.details = details; }
 
+    double radius(Catalog.Model model) {
+        var value=details.get(model.id());
+        if(value==null) return Math.max(1,model.blocks());
+        var b=value.bounds();
+        return Math.hypot(Math.hypot(Math.max(Math.abs(b.minX()),Math.abs(b.maxX())),
+            Math.max(Math.abs(b.minZ()),Math.abs(b.maxZ()))),Math.max(Math.abs(b.minY()),Math.abs(b.maxY())));
+    }
+
     void bounds(ItemDisplay entity, Catalog.Model model, float scale) {
         var value = details.get(model.id());
         entity.setDisplayWidth(0);

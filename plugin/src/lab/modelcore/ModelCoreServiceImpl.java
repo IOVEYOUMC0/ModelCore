@@ -14,6 +14,13 @@ final class ModelCoreServiceImpl implements ModelCoreService {
     record Snapshot(ArtifactStore.Build build, PreviewSessions sessions, ExternalDisplays displays,
                     PackPublisher packs, List<ModelInfo> models) {
         int index(String id) { return build.catalog().find(Objects.requireNonNull(id).strip()); }
+        int nativeIndex(String id) {
+            int index=index(id);
+            if(index<0) return -1;
+            String key=models.get(index).id();
+            var details=build.details().get(key);
+            return details!=null && details.capabilities().contains("native_variant")?index(key+".native"):index;
+        }
         Catalog.Model find(String id) {
             int index = index(id);
             if (index < 0) throw new IllegalArgumentException("unknown ModelCore model: " + id);
@@ -56,17 +63,47 @@ final class ModelCoreServiceImpl implements ModelCoreService {
             return details!=null && details.capabilities().contains(capability);
         }).toList();
     }
+    @Override public Optional<ModelInfo> modelForBackend(String id,String backend) {
+        var s=current();
+        int index="native".equals(backend)?s.nativeIndex(id):s.index(id);
+        if(index<0) return Optional.empty();
+        var model=s.models().get(index);
+        var details=s.build().details().get(model.id());
+        return details!=null && details.backend().equals(backend)?Optional.of(model):Optional.empty();
+    }
     @Override public Optional<NativeMotionInfo> nativeMotion(String id) {
         var s=current();
-        int index=s.index(id);
+        int index=s.nativeIndex(id);
         if(index<0) return Optional.empty();
         var rig=s.build().rigs().get(s.models().get(index).id());
         return rig==null?Optional.empty():Optional.of(s.displays().nativeDisplays.info(rig));
     }
+    @Override public Optional<NativeSampler> nativeSampler(String id) {
+        var s=current();
+        int index=s.nativeIndex(id);
+        if(index<0) return Optional.empty();
+        String key=s.models().get(index).id();
+        var rig=s.build().rigs().get(key);
+        if(rig==null) return Optional.empty();
+        String version=s.build().rigVersions().get(key);
+        var parts=java.util.stream.IntStream.range(0,rig.groups()).mapToObj(i->
+            new NativeSampler.Part("modelcore:"+lab.modelcore.compiler.NativeRig.path(key,i),rig.cubes(i))).toList();
+        return Optional.of(new NativeSampler() {
+            public String version() { return version; }
+            public List<Part> parts() { return parts; }
+            public boolean changes(int clip,int part) { return rig.changes(clip,part); }
+            public void sample(int clip,int part,double phase,float[] dst) {
+                if(dst.length<10) throw new IllegalArgumentException("Native sample needs ten floats");
+                rig.pose(clip,part,phase,dst);
+            }
+        });
+    }
     @Override public NativeDisplay placeNative(Plugin owner,Location at,String id,DisplayAnimation animation,float scale) {
         ExternalDisplays.requireMain();
         var s=current();
-        var model=s.find(id);
+        int index=s.nativeIndex(id);
+        if(index<0) throw new IllegalArgumentException("Unknown Native model: "+id);
+        var model=s.build().catalog().get(index);
         var rig=s.build().rigs().get(model.id());
         if(rig==null) throw new IllegalArgumentException("Model has no native_motion rig: "+model.id());
         return s.displays().nativeDisplays.place(owner.getName(),owner,at,model,rig,animation,scale);

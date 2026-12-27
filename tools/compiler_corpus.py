@@ -14,6 +14,7 @@ import psutil
 
 
 def sources(better, gecko):
+    # Frozen java-7 fixture shapes. Also exercise full texture sidecars in extra_sources.
     for path in sorted(better.glob("*/src/main/resources/*.bbmodel")):
         yield "blockbench", path.stem, [path]
     assets = gecko / "Fabric/src/main/resources/assets/geckolib"
@@ -25,7 +26,39 @@ def sources(better, gecko):
             yield "gecko", geo.name.split(".")[0], [geo, texture, anim]
 
 
-def run(folder, jar, kind, name, paths):
+def extra_sources(checkouts):
+    """Matching source/texture/animation triplets in optional older MIT GeckoLib examples."""
+    for root in checkouts:
+        assets = root / "Fabric/src/main/resources/assets"
+        candidates = sorted(assets.glob("geckolib*"))
+        if not candidates:
+            raise ValueError(f"Missing GeckoLib assets under {assets}")
+        for asset in candidates:
+            for geo in sorted((asset / "geo").rglob("*.geo.json")):
+                name = geo.name.removesuffix(".geo.json")
+                textures = list((asset / "textures").rglob(name + ".png"))
+                clips = list((asset / "animations").rglob(name + ".animation.json"))
+                if len(textures) == len(clips) == 1:
+                    paths = [geo, textures[0], clips[0]]
+                    meta = textures[0].with_suffix(".png.mcmeta")
+                    if meta.is_file():
+                        paths.append(meta)
+                    yield root.name, name, paths
+
+
+def additional_inputs(args):
+    if args.extra_better:
+        models = sorted(args.extra_better.glob("*/src/main/resources/*.bbmodel"))
+        if not models:
+            raise ValueError("No BetterModel examples found")
+        for path in models:
+            yield "blockbench", "BetterModel", path.stem, [path]
+    if args.extra_gecko:
+        for version, name, paths in extra_sources([args.gecko, *args.extra_gecko]):
+            yield "gecko", version, name, paths
+
+
+def run(folder, jar, kind, name, paths, options=None):
     folder.mkdir()
     models = folder / "models"
     models.mkdir()
@@ -33,6 +66,8 @@ def run(folder, jar, kind, name, paths):
     for path in paths:
         shutil.copyfile(path, models / path.name)
         hashes[path.name] = hashlib.sha256(path.read_bytes()).hexdigest()
+    if options:
+        (models / (name + ".ui.json")).write_text(json.dumps(options), encoding="utf8")
     java = Path(os.environ["JAVA_HOME"]) / "bin" / ("java.exe" if os.name == "nt" else "java")
     args = [java, "-Xms64m", "-Xmx512m", "-jar", jar, "build", "--project", folder,
             "--jobs", "1", "--timeout", "60", "--output", folder / "out"]
@@ -58,13 +93,15 @@ def run(folder, jar, kind, name, paths):
     result = dict(kind=kind, id=name, hashes=hashes, ok=proc.returncode == 0,
                   wallMs=round((time.perf_counter()-start)*1000), peakRSSMiB=round(peak/2**20, 2))
     lines = (folder / "build.log").read_text("utf8", errors="replace").strip().splitlines()
+    if options:
+        result["options"] = options
     if proc.returncode:
         result.update(error=lines[-1].replace(str(folder), "<project>")[:256])
     else:
         row = json.loads((folder / "out/models-report.json").read_text("utf8"))[0]
         with zipfile.ZipFile(folder / "out/ModelCore.zip") as pack:
             png = pack.getinfo("assets/modelcore/textures/item/" + name + ".png").file_size
-        result.update(pngBytes=png, compileMs=json.loads(lines[-1])["elapsedMs"], bones=row["bones"],
+        result.update(packBytes=(folder / "out/ModelCore.zip").stat().st_size, pngBytes=png, compileMs=json.loads(lines[-1])["elapsedMs"], bones=row["bones"],
                       cubes=row["input_cubes"], triangles=row["input_triangles"], pose=row["pose"],
                       warnings=row["warnings"])
     return result
@@ -97,6 +134,10 @@ def main():
         parser.add_argument("--"+name, type=Path, required=True)
     parser.add_argument("--jar", type=Path, default=Path("cli/build/libs/ModelCore-CLI.jar"))
     parser.add_argument("--expect", type=Path, help="Verify fixture hashes, coverage, counts and pose tolerance")
+    parser.add_argument("--extra-gecko", type=Path, action="append", default=[],
+                        help="Include texture sidecars for the baseline and extra checkouts, deduplicated by content")
+    parser.add_argument("--extra-better", type=Path, help="Also exercise revised BetterModel examples")
+    parser.add_argument("--bound-bike", action="store_true", help="Also freeze the three runtime bike queries")
     args = parser.parse_args()
     results = []
     with tempfile.TemporaryDirectory(prefix="modelcore-corpus-") as work:
@@ -104,11 +145,39 @@ def main():
             row = run(Path(work) / name, args.jar.resolve(), kind, name, paths)
             results.append(row)
             print(name, row.get("error", row.get("pose")), flush=True)
+        baseline = list(results)
+        seen = {tuple(row["hashes"].values()) for row in baseline}
+        for kind, version, name, paths in additional_inputs(args):
+            key = tuple(hashlib.sha256(path.read_bytes()).hexdigest() for path in paths)
+            if key in seen:
+                continue
+            seen.add(key)
+            row = run(Path(work) / str(len(results)), args.jar.resolve(), kind, name, paths)
+            row["source"] = version
+            results.append(row)
+            print(version, name, row.get("error", row.get("pose")), flush=True)
+        if args.bound_bike:
+            paths = next(paths for kind, name, paths in sources(args.better, args.gecko)
+                         if kind == "gecko" and name == "bike")
+            options = {"molang": {"query.yaw_speed": .25, "query.distance_from_camera": 5, "query.actor_count": 1}}
+            results.append(run(Path(work) / "bound", args.jar.resolve(), "gecko", "bike", paths, options))
     if {r["kind"] for r in results} != {"blockbench", "gecko"}:
         parser.error("Both local sample sets are required")
+    for row in results:
+        if row["ok"] and not 0 <= row["pose"]["max_error"] <= row["pose"]["tolerance"] <= .05:
+            raise ValueError(f"Pose error for {row['id']}: {row['pose']}")
+        if "options" in row and not row["ok"]:
+            raise ValueError(f"Bound query fixture failed: {row['error']}")
     args.output.write_text(json.dumps(results, indent=2, ensure_ascii=False)+"\n", "utf8")
     if args.expect:
-        compare(results, json.loads(args.expect.read_text("utf8")))
+        expected = json.loads(args.expect.read_text("utf8"))
+        if any("source" in row or "options" in row for row in expected):
+            def keyed(rows):
+                return [dict(row, id=(row.get("source", ""), row["id"], json.dumps(row.get("options"), sort_keys=True)))
+                        for row in rows]
+            compare(keyed(results), keyed(expected))
+        else:
+            compare(baseline, expected)
 
 
 if __name__ == "__main__":

@@ -1,0 +1,919 @@
+[
+  {
+    "kind": "blockbench",
+    "id": "blue_wizard",
+    "hashes": {
+      "blue_wizard.bbmodel": "d2f9ad1d2ff87f75567538aaec0845601a64d4f8bdd62dd52708b205d707a063"
+    },
+    "ok": false,
+    "wallMs": 295,
+    "peakRSSMiB": 71.34,
+    "error": "{\"level\":\"error\",\"message\":\"java.lang.IllegalArgumentException: Bake IK before export: left_hair_ik targets 2a453afd-be32-1082-9486-3cc8b6d0f61f\"}"
+  },
+  {
+    "kind": "blockbench",
+    "id": "demon_knight",
+    "hashes": {
+      "demon_knight.bbmodel": "8fa15535f9276527f688ef9dab3b6b5623d2892fc32de2ab6406aff370086a58"
+    },
+    "ok": true,
+    "wallMs": 1086,
+    "peakRSSMiB": 130.73,
+    "packBytes": 78104,
+    "pngBytes": 36093,
+    "compileMs": 930,
+    "bones": 28,
+    "cubes": 319,
+    "triangles": 0,
+    "pose": {
+      "evaluations": 4698,
+      "max_error": 0.0499963856432332,
+      "samples": 187,
+      "tolerance": 0.05
+    },
+    "warnings": [
+      "Hidden or non-exported element 2d6272a2-dad4-f12b-0a50-c5cdbd2ec49e",
+      "Hidden or non-exported element ced16314-0730-1aa9-0196-c7a0c2f8177d",
+      "Hidden or non-exported element 00c5e440-634b-654f-a9d9-95f08060aea3",
+      "Hidden or non-exported element eda9ab8a-65b4-2f01-0572-e038295f98fa",
+      "Elements outside the visible outliner were excluded"
+    ]
+  },
+  {
+    "kind": "blockbench",
+    "id": "steve",
+    "hashes": {
+      "steve.bbmodel": "005777374aee4c632c5d79dc3b34bf3bc845a0e82ad494d2d36829a61e1ae13a"
+    },
+    "ok": true,
+    "wallMs": 934,
+    "peakRSSMiB": 128.1,
+    "packBytes": 77058,
+    "pngBytes": 35098,
+    "compileMs": 786,
+    "bones": 18,
+    "cubes": 24,
+    "triangles": 0,
+    "pose": {
+      "evaluations": 18010,
+      "max_error": 0.048577369750552775,
+      "samples": 2620,
+      "tolerance": 0.05
+    },
+    "warnings": [
+      "Hidden or non-exported element ee35aceb-8b83-2bcd-dd62-f18b680f1ece",
+      "Hidden or non-exported element 34afd0ba-f1fd-3d07-3b19-cdbe87b7bc1e"
+    ]
+  },
+  {
+    "kind": "blockbench",
+    "id": "knight",
+    "hashes": {
+      "knight.bbmodel": "1a3881a5907e1a032f55b5d5b8eaeb5a57c09c79c32a3babba3c5404d6ea4e02"
+    },
+    "ok": true,
+    "wallMs": 938,
+    "peakRSSMiB": 124.41,
+    "packBytes": 73101,
+    "pngBytes": 31136,
+    "compileMs": 798,
+    "bones": 20,
+    "cubes": 95,
+    "triangles": 0,
+    "pose": {
+      "evaluations": 13369,
+      "max_error": 0.04153359752989292,
+      "samples": 1785,
+      "tolerance": 0.05
+    },
+    "warnings": [
+      "Hidden or non-exported element 164a0f3b-aa15-e098-8e5a-f1fdf3e78bdd",
+      "Hidden or non-exported element c8c75bdd-53bc-eb81-a2cb-0ea0dca06f35"
+    ]
+  },
+  {
+    "kind": "gecko",
+    "id": "botarium",
+    "hashes": {
+      "botarium.geo.json": "7c5c9266e73e28c6bf82feeb8d49794de7e43e44a550179f8dcabaebd239b6e0",
+      "botarium.png": "571ab6722ca7774f5dc97ff0ec38f013e5e7254bf2ded9d8416fc4bef13c5763",
+      "botarium.animation.json": "e0ebe55f1541c7c52f18ba3ca5a6967ca25585dcce3e292588de3e76417c65b3"
+    },
+    "ok": true,
+    "wallMs": 729,
+    "peakRSSMiB": 125.26,
+    "packBytes": 45476,
+    "pngBytes": 3509,
+    "compileMs": 585,
+    "bones": 24,
+    "cubes": 37,
+    "triangles": 0,
+    "pose": {
+      "evaluations": 1170,
+      "max_error": 0.0,
+      "samples": 1,
+      "tolerance": 0.05
+    },
+    "warnings": []
+  },
+  {
+    "kind": "gecko",
+    "id": "fertilizer",
+    "hashes": {
+      "fertilizer.geo.json": "8b1a733827a953104dbf5c4a626d7e3521af2ce2d7148b6a7aae9d9fac646e36",
+      "fertilizer.png": "608ae9c750f9a1f1fba87fd7fdec37bc03beaab369f2c9e95008516c79ca5d2b",
+      "fertilizer.animation.json": "a2e5557e8c729ce17d06dac6704e6ac0b65f90d47a2d20e62912a7c80490246c"
+    },
+    "ok": true,
+    "wallMs": 827,
+    "peakRSSMiB": 124.5,
+    "packBytes": 47608,
+    "pngBytes": 5627,
+    "compileMs": 671,
+    "bones": 36,
+    "cubes": 33,
+    "triangles": 0,
+    "pose": {
+      "evaluations": 2340,
+      "max_error": 0.0008326062160859881,
+      "samples": 4,
+      "tolerance": 0.05
+    },
+    "warnings": []
+  },
+  {
+    "kind": "gecko",
+    "id": "gecko_habitat",
+    "hashes": {
+      "gecko_habitat.geo.json": "05c61aa8b84daa6d0bf409cbd44207f70edd9b630ae9415526c9329ec9787c7d",
+      "gecko_habitat.png": "c6637872735e6b74674043df62df64f58fe7f9fac93ac62ac5224f04d2e9d5fe",
+      "gecko_habitat.animation.json": "854a595d41945809ac4f984a2a4712149a4f22051235fcb939c04ce027c24e97"
+    },
+    "ok": false,
+    "wallMs": 288,
+    "peakRSSMiB": 62.62,
+    "error": "{\"level\":\"error\",\"message\":\"java.lang.IllegalArgumentException: Inverted extent on root axis y size=0.0 inflate=-0.01 stretch=1.0. Fix the source winding before export\"}"
+  },
+  {
+    "kind": "gecko",
+    "id": "bat",
+    "hashes": {
+      "bat.geo.json": "72aeefccf8f95d1a0287f68c2e00ef983e690f98d9be078ba3ebdd8c4d83ece5",
+      "bat.png": "7c7e4e3cc0b1d5646ebf600bf19e18df1994f12ee409c3e09cb056197317a31c",
+      "bat.animation.json": "a555f32a56b52b5a24ec2ccb43861c7e9e815d65595b2d72930fd4ed965eac9f"
+    },
+    "ok": true,
+    "wallMs": 892,
+    "peakRSSMiB": 128.64,
+    "packBytes": 50234,
+    "pngBytes": 8555,
+    "compileMs": 727,
+    "bones": 22,
+    "cubes": 33,
+    "triangles": 0,
+    "pose": {
+      "evaluations": 4638,
+      "max_error": 0.04935160450824411,
+      "samples": 155,
+      "tolerance": 0.05
+    },
+    "warnings": [
+      "Assuming 2 second expression period for move.fly",
+      "Assuming 2 second expression period for move.walk",
+      "Assuming 2 second expression period for misc.idle",
+      "Assuming 2 second expression period for misc.living"
+    ]
+  },
+  {
+    "kind": "gecko",
+    "id": "bike",
+    "hashes": {
+      "bike.geo.json": "a54c611155d1674e796d7f84728aa65f24efa9c0ebfdca9d23539abe1d6acef1",
+      "bike.png": "dd555f3f3a0d5a4810ead0b58f66d41b65a694fe55559f3e574612ac9990b4ad",
+      "bike.animation.json": "bc59c761077e89c2f1b9da2792e347b847c673c11047f1ae2d5512ad388cc90a"
+    },
+    "ok": false,
+    "wallMs": 260,
+    "peakRSSMiB": 64.34,
+    "error": "{\"level\":\"error\",\"message\":\"java.lang.IllegalArgumentException: Runtime query query.yaw_speed needs an explicit numeric molang.query.yaw_speed binding. It is frozen at compile time\"}"
+  },
+  {
+    "kind": "gecko",
+    "id": "cool_kid",
+    "hashes": {
+      "cool_kid.geo.json": "79cf71d3fe15b7e28ec0d8f00c212e3acc24c40e5e74dd21ef4c12852d320655",
+      "cool_kid.png": "ba9c6a639195167fcb489c5f4e8c10c69a0a2bbed331880c67e46011a1dd1a28",
+      "cool_kid.animation.json": "846bb5b991529b29ecd7900606be20e5b96ce1d4c169aa6f9caee2606e837802"
+    },
+    "ok": true,
+    "wallMs": 730,
+    "peakRSSMiB": 122.57,
+    "packBytes": 43559,
+    "pngBytes": 1711,
+    "compileMs": 591,
+    "bones": 6,
+    "cubes": 8,
+    "triangles": 0,
+    "pose": {
+      "evaluations": 4638,
+      "max_error": 0.0428212533090664,
+      "samples": 59,
+      "tolerance": 0.05
+    },
+    "warnings": []
+  },
+  {
+    "kind": "gecko",
+    "id": "creeper",
+    "hashes": {
+      "creeper.geo.json": "b5b1a019c8e033a4b117fda176fe0f65d700e79039494091c974314ad2b349e6",
+      "creeper.png": "c596019eb2055115099a91366f29a0fa48f7b0a85f33bc2ef3174e3ef0f082b6",
+      "creeper.animation.json": "1773088abbb4709a69ef8df32c546ecbff9b2730d53c68eca641f80e07f660d8"
+    },
+    "ok": true,
+    "wallMs": 780,
+    "peakRSSMiB": 127.32,
+    "packBytes": 43798,
+    "pngBytes": 1858,
+    "compileMs": 635,
+    "bones": 12,
+    "cubes": 7,
+    "triangles": 0,
+    "pose": {
+      "evaluations": 2693,
+      "max_error": 0.049701587930289615,
+      "samples": 147,
+      "tolerance": 0.05
+    },
+    "warnings": []
+  },
+  {
+    "kind": "gecko",
+    "id": "gremlin",
+    "hashes": {
+      "gremlin.geo.json": "292cbec9191f1f2756aaca8f75a57036a2daa76cd0e65869a0405f3c911de051",
+      "gremlin.png": "d8de973f9182d39410eb5afc47ddb981ffb4cec27bbc9c9a3ac79475822174c8",
+      "gremlin.animation.json": "408e78b2fb1f988edc2804631cde2294c184730589014fa14c9baccf218aa40d"
+    },
+    "ok": true,
+    "wallMs": 822,
+    "peakRSSMiB": 124.89,
+    "packBytes": 44969,
+    "pngBytes": 3101,
+    "compileMs": 672,
+    "bones": 26,
+    "cubes": 29,
+    "triangles": 0,
+    "pose": {
+      "evaluations": 4788,
+      "max_error": 0.008604974609769818,
+      "samples": 62,
+      "tolerance": 0.05
+    },
+    "warnings": [
+      "Non-skeletal particle_effects not encoded for attack.cast"
+    ]
+  },
+  {
+    "kind": "gecko",
+    "id": "mutant_zombie",
+    "hashes": {
+      "mutant_zombie.geo.json": "f4f29caa488ad6c27866ce8a79ac3ecddc417e663f7fd59d89f8a50f919f00d1",
+      "mutant_zombie.png": "5cb2e6724674ac49eeae96eee27a72dc898bc81f96154d573d652699243acb29",
+      "mutant_zombie.animation.json": "d27744f8882dc766f3a6d6868a157839a7a6d012b0e97769be20fd929c8099e1"
+    },
+    "ok": true,
+    "wallMs": 776,
+    "peakRSSMiB": 124.59,
+    "packBytes": 45499,
+    "pngBytes": 3496,
+    "compileMs": 639,
+    "bones": 28,
+    "cubes": 32,
+    "triangles": 0,
+    "pose": {
+      "evaluations": 4788,
+      "max_error": 0.0060147659820177215,
+      "samples": 62,
+      "tolerance": 0.05
+    },
+    "warnings": []
+  },
+  {
+    "kind": "gecko",
+    "id": "parasite",
+    "hashes": {
+      "parasite.geo.json": "6a795c84c156506f1f165575653ee620cc0234891e46ddb7191d9ef46f01f4b2",
+      "parasite.png": "2fd6103c44e979450b39aba2c43b26d72e8a529dfee6d6c51f5efe846b2ad7c3",
+      "parasite.animation.json": "618a14221a3b498b1035d8169f0281790c82bf81489ef295e2ce78989bd43d0e"
+    },
+    "ok": true,
+    "wallMs": 850,
+    "peakRSSMiB": 128.27,
+    "packBytes": 52130,
+    "pngBytes": 10177,
+    "compileMs": 705,
+    "bones": 20,
+    "cubes": 17,
+    "triangles": 0,
+    "pose": {
+      "evaluations": 7908,
+      "max_error": 0.04921633019833561,
+      "samples": 1010,
+      "tolerance": 0.05
+    },
+    "warnings": []
+  },
+  {
+    "kind": "gecko",
+    "id": "race_car",
+    "hashes": {
+      "race_car.geo.json": "d1a4f603055df6029222c29ee26d73c590d5acac86f4b03b74e43ab5db726343",
+      "race_car.png": "5687fbb52e7e0c48c8f8e053bc413aecc9801d8ab03a5c29675ffaad0092c076",
+      "race_car.animation.json": "b7fac7c44a901ae80b52e6d92d2faac14632a7133cd72d656c8472ab6770d94f"
+    },
+    "ok": true,
+    "wallMs": 870,
+    "peakRSSMiB": 127.85,
+    "packBytes": 46023,
+    "pngBytes": 5189,
+    "compileMs": 687,
+    "bones": 3,
+    "cubes": 24,
+    "triangles": 0,
+    "pose": {
+      "evaluations": 2322,
+      "max_error": 0.037541418824623474,
+      "samples": 6,
+      "tolerance": 0.05
+    },
+    "warnings": [
+      "Non-skeletal sound_effects not encoded for move.drive",
+      "Non-skeletal sound_effects not encoded for misc.idle"
+    ]
+  },
+  {
+    "kind": "gecko",
+    "id": "gecko_armor",
+    "hashes": {
+      "gecko_armor.geo.json": "81852cb190203058133bdda0e93a70bacfcb0e4c72f363e7655e5a3517b41601",
+      "gecko_armor.png": "0c8d52f4bc611dceac20ecc34de984080ced20ccc1c8214ba297b6db6775d9cb",
+      "gecko_armor.animation.json": "04b033f7b5328f6596ce883b6ae3d657ce459c9153289dd393bb0cf2d0bfa06a"
+    },
+    "ok": true,
+    "wallMs": 933,
+    "peakRSSMiB": 128.6,
+    "packBytes": 50897,
+    "pngBytes": 9338,
+    "compileMs": 783,
+    "bones": 31,
+    "cubes": 38,
+    "triangles": 0,
+    "pose": {
+      "evaluations": 10833,
+      "max_error": 0.04981773551992302,
+      "samples": 556,
+      "tolerance": 0.05
+    },
+    "warnings": []
+  },
+  {
+    "kind": "gecko",
+    "id": "wolf_armor",
+    "hashes": {
+      "wolf_armor.geo.json": "7603c97284d5399d18237686b7fcbd0e30b4784ade7fecb95bcb21c8afcd0687",
+      "wolf_armor.png": "e72bf37489048701bf5b2b18f66c68ad50769942e72b615f9181d0587a92533d",
+      "wolf_armor.animation.json": "dbdd042c259fdbfc0cffc022a0250fd4ccb7d72ace2a59452de25c45fa45f873"
+    },
+    "ok": true,
+    "wallMs": 934,
+    "peakRSSMiB": 123.98,
+    "packBytes": 92034,
+    "pngBytes": 50118,
+    "compileMs": 782,
+    "bones": 61,
+    "cubes": 156,
+    "triangles": 0,
+    "pose": {
+      "evaluations": 4638,
+      "max_error": 0.04325684782409833,
+      "samples": 65,
+      "tolerance": 0.05
+    },
+    "warnings": []
+  },
+  {
+    "kind": "gecko",
+    "id": "jack_in_the_box",
+    "hashes": {
+      "jack_in_the_box.geo.json": "0fec916210f5340d83255569bd3a17a2035caecf7fc63b12d99ae6ef6a034131",
+      "jack_in_the_box.png": "bc74ea1cd6189e3c9898a310b6c837c0324b151486b4ec42629b3038640111b7",
+      "jack_in_the_box.animation.json": "eacf2b573610c8f5a586ccf19072de3514870ed1ca33a324306fcc538739e237"
+    },
+    "ok": true,
+    "wallMs": 996,
+    "peakRSSMiB": 134.41,
+    "packBytes": 118938,
+    "pngBytes": 77050,
+    "compileMs": 852,
+    "bones": 11,
+    "cubes": 9,
+    "triangles": 0,
+    "pose": {
+      "evaluations": 48801,
+      "max_error": 0.042042720681133156,
+      "samples": 7938,
+      "tolerance": 0.05
+    },
+    "warnings": [
+      "Non-skeletal sound_effects not encoded for use.popup"
+    ]
+  },
+  {
+    "kind": "blockbench",
+    "id": "blue_wizard",
+    "hashes": {
+      "blue_wizard.bbmodel": "3be4fdf17b2592e24c711fa3e9a7c6eef86231f3071bf66f8a2f62481f1558c5"
+    },
+    "ok": false,
+    "wallMs": 306,
+    "peakRSSMiB": 74.6,
+    "error": "{\"level\":\"error\",\"message\":\"java.lang.IllegalArgumentException: Bake IK before export: ponytail_ik targets 45b95b6d-d8a8-5240-4281-8ee9fd0705ad\"}",
+    "source": "BetterModel"
+  },
+  {
+    "kind": "blockbench",
+    "id": "demon_knight",
+    "hashes": {
+      "demon_knight.bbmodel": "d1d1e219a4fcfea90342534c595b6c6e8a778266eee65a74eb9dc1db502b781e"
+    },
+    "ok": true,
+    "wallMs": 1138,
+    "peakRSSMiB": 129.91,
+    "packBytes": 85125,
+    "pngBytes": 43107,
+    "compileMs": 990,
+    "bones": 28,
+    "cubes": 319,
+    "triangles": 0,
+    "pose": {
+      "evaluations": 4698,
+      "max_error": 0.0499963856432332,
+      "samples": 187,
+      "tolerance": 0.05
+    },
+    "warnings": [
+      "Hidden or non-exported element aefbbbd9-3fc9-9eb5-20d5-51d0bae53838",
+      "Hidden or non-exported element ced16314-0730-1aa9-0196-c7a0c2f8177d",
+      "Hidden or non-exported element 421460ef-71ef-6a39-8f5d-51db5608ad6c",
+      "Excluded helper 5f214bda-eca0-dc61-0a0f-b9ca8d4fc485",
+      "Elements outside the visible outliner were excluded",
+      "Non-skeletal effects not encoded for idle",
+      "Empty animator for excluded group shield_tip in idle",
+      "Empty animator for excluded group shield_tip in death",
+      "Non-skeletal effects not encoded for death",
+      "Non-skeletal effects not encoded for walk",
+      "Empty animator for excluded group shield_tip in walk",
+      "Non-skeletal effects not encoded for run",
+      "Empty animator for excluded group shield_tip in run",
+      "Non-skeletal effects not encoded for guard",
+      "Empty animator for excluded group shield_tip in guard",
+      "Empty animator for excluded group shield_tip in hammer_attack_1",
+      "Non-skeletal effects not encoded for hammer_attack_1",
+      "Empty animator for excluded group shield_tip in hammer_attack_2",
+      "Non-skeletal effects not encoded for hammer_attack_2",
+      "Empty animator for excluded group shield_tip in hammer_attack_3",
+      "Non-skeletal effects not encoded for hammer_attack_3",
+      "Empty animator for excluded group shield_tip in shield_attack_1",
+      "Non-skeletal effects not encoded for shield_attack_1",
+      "Empty animator for excluded group shield_tip in shield_attack_2",
+      "Non-skeletal effects not encoded for shield_attack_2"
+    ],
+    "source": "BetterModel"
+  },
+  {
+    "kind": "gecko",
+    "id": "bat",
+    "hashes": {
+      "bat.geo.json": "72aeefccf8f95d1a0287f68c2e00ef983e690f98d9be078ba3ebdd8c4d83ece5",
+      "bat.png": "7c7e4e3cc0b1d5646ebf600bf19e18df1994f12ee409c3e09cb056197317a31c",
+      "bat.animation.json": "a555f32a56b52b5a24ec2ccb43861c7e9e815d65595b2d72930fd4ed965eac9f",
+      "bat.png.mcmeta": "ce1dfd490fef784d68193b328fa566030bc08e553b8624bf8db6e8392f3c5bac"
+    },
+    "ok": true,
+    "wallMs": 831,
+    "peakRSSMiB": 129.15,
+    "packBytes": 50234,
+    "pngBytes": 8555,
+    "compileMs": 681,
+    "bones": 22,
+    "cubes": 33,
+    "triangles": 0,
+    "pose": {
+      "evaluations": 4638,
+      "max_error": 0.04935160450824411,
+      "samples": 155,
+      "tolerance": 0.05
+    },
+    "warnings": [
+      "Assuming 2 second expression period for move.fly",
+      "Assuming 2 second expression period for move.walk",
+      "Assuming 2 second expression period for misc.idle",
+      "Assuming 2 second expression period for misc.living"
+    ],
+    "source": "geckolib-1.20.1"
+  },
+  {
+    "kind": "gecko",
+    "id": "race_car",
+    "hashes": {
+      "race_car.geo.json": "d1a4f603055df6029222c29ee26d73c590d5acac86f4b03b74e43ab5db726343",
+      "race_car.png": "5687fbb52e7e0c48c8f8e053bc413aecc9801d8ab03a5c29675ffaad0092c076",
+      "race_car.animation.json": "b7fac7c44a901ae80b52e6d92d2faac14632a7133cd72d656c8472ab6770d94f",
+      "race_car.png.mcmeta": "a1d4171d971c3a7b3202d9aa67062f643f579443a71cc92efe38f1acd8990f03"
+    },
+    "ok": false,
+    "wallMs": 229,
+    "peakRSSMiB": 62.19,
+    "error": "{\"level\":\"error\",\"message\":\"java.lang.IllegalArgumentException: Interpolated flipbooks are not supported by v5\"}",
+    "source": "geckolib-1.20.1"
+  },
+  {
+    "kind": "gecko",
+    "id": "gecko_armor",
+    "hashes": {
+      "gecko_armor.geo.json": "81852cb190203058133bdda0e93a70bacfcb0e4c72f363e7655e5a3517b41601",
+      "gecko_armor.png": "0c8d52f4bc611dceac20ecc34de984080ced20ccc1c8214ba297b6db6775d9cb",
+      "gecko_armor.animation.json": "04b033f7b5328f6596ce883b6ae3d657ce459c9153289dd393bb0cf2d0bfa06a",
+      "gecko_armor.png.mcmeta": "a1d4171d971c3a7b3202d9aa67062f643f579443a71cc92efe38f1acd8990f03"
+    },
+    "ok": false,
+    "wallMs": 256,
+    "peakRSSMiB": 62.73,
+    "error": "{\"level\":\"error\",\"message\":\"java.lang.IllegalArgumentException: Interpolated flipbooks are not supported by v5\"}",
+    "source": "geckolib-1.20.1"
+  },
+  {
+    "kind": "gecko",
+    "id": "jack_in_the_box",
+    "hashes": {
+      "jack_in_the_box.geo.json": "0fec916210f5340d83255569bd3a17a2035caecf7fc63b12d99ae6ef6a034131",
+      "jack_in_the_box.png": "bc74ea1cd6189e3c9898a310b6c837c0324b151486b4ec42629b3038640111b7",
+      "jack_in_the_box.animation.json": "2e4d29e1a25a14ece13c344dbdb44fef13397ab56ad0ce9afd9517abd87eb602"
+    },
+    "ok": true,
+    "wallMs": 981,
+    "peakRSSMiB": 133.65,
+    "packBytes": 118938,
+    "pngBytes": 77050,
+    "compileMs": 839,
+    "bones": 11,
+    "cubes": 9,
+    "triangles": 0,
+    "pose": {
+      "evaluations": 48801,
+      "max_error": 0.042042720681133156,
+      "samples": 7938,
+      "tolerance": 0.05
+    },
+    "warnings": [
+      "Non-skeletal sound_effects not encoded for use.popup"
+    ],
+    "source": "geckolib-1.20.4"
+  },
+  {
+    "kind": "gecko",
+    "id": "pistol",
+    "hashes": {
+      "pistol.geo.json": "5b6ed707846648928ac57aefc6dab6660faa47d853e67a514b596b908fb1cc50",
+      "pistol.png": "79786c94b34b78acfe99e5c8fccfc56dd768b7ec1375adc60fcd5d9e64a85a98",
+      "pistol.animation.json": "0560e40ac1c0d7c94ee3e2c6c2150c9265f99e0fb4f33151099bde68401029f0"
+    },
+    "ok": true,
+    "wallMs": 722,
+    "peakRSSMiB": 122.77,
+    "packBytes": 45847,
+    "pngBytes": 3888,
+    "compileMs": 581,
+    "bones": 1,
+    "cubes": 46,
+    "triangles": 0,
+    "pose": {
+      "evaluations": 773,
+      "max_error": 0.014502271647576092,
+      "samples": 49,
+      "tolerance": 0.05
+    },
+    "warnings": [],
+    "source": "geckolib-1.19.4"
+  },
+  {
+    "kind": "gecko",
+    "id": "race_car",
+    "hashes": {
+      "race_car.geo.json": "d1a4f603055df6029222c29ee26d73c590d5acac86f4b03b74e43ab5db726343",
+      "race_car.png": "857aa586c991cd3a0dc35d7dc520409ac48153cb307b8892d259fee964f0678e",
+      "race_car.animation.json": "b7fac7c44a901ae80b52e6d92d2faac14632a7133cd72d656c8472ab6770d94f"
+    },
+    "ok": true,
+    "wallMs": 805,
+    "peakRSSMiB": 124.38,
+    "packBytes": 44799,
+    "pngBytes": 3176,
+    "compileMs": 663,
+    "bones": 3,
+    "cubes": 24,
+    "triangles": 0,
+    "pose": {
+      "evaluations": 2322,
+      "max_error": 0.037541418824623474,
+      "samples": 6,
+      "tolerance": 0.05
+    },
+    "warnings": [
+      "Non-skeletal sound_effects not encoded for move.drive",
+      "Non-skeletal sound_effects not encoded for misc.idle"
+    ],
+    "source": "geckolib-1.19.3"
+  },
+  {
+    "kind": "gecko",
+    "id": "gecko_armor",
+    "hashes": {
+      "gecko_armor.geo.json": "81852cb190203058133bdda0e93a70bacfcb0e4c72f363e7655e5a3517b41601",
+      "gecko_armor.png": "c4bfb2202a5e18e7fc6fb60647a09a7b3791e11dd94bab15cda25ccd0ccfc99e",
+      "gecko_armor.animation.json": "04b033f7b5328f6596ce883b6ae3d657ce459c9153289dd393bb0cf2d0bfa06a"
+    },
+    "ok": true,
+    "wallMs": 901,
+    "peakRSSMiB": 125.93,
+    "packBytes": 49258,
+    "pngBytes": 7301,
+    "compileMs": 742,
+    "bones": 31,
+    "cubes": 38,
+    "triangles": 0,
+    "pose": {
+      "evaluations": 10833,
+      "max_error": 0.04981773551992302,
+      "samples": 556,
+      "tolerance": 0.05
+    },
+    "warnings": [],
+    "source": "geckolib-1.19.3"
+  },
+  {
+    "kind": "gecko",
+    "id": "bat",
+    "hashes": {
+      "bat.geo.json": "0ef8bc8967dd890aa65b786a855f6105b945d29de8a1ad8596491388abf93f79",
+      "bat.png": "99e20ec8e750668a8fcc4c947cbcf4a9e87577be5f59b99e9f03c965f09d2b46",
+      "bat.animation.json": "6d462961ce4267ef6ac11bcaadc1eb69a186dd0e201547863ba083343f886ea0"
+    },
+    "ok": true,
+    "wallMs": 860,
+    "peakRSSMiB": 129.06,
+    "packBytes": 50234,
+    "pngBytes": 8555,
+    "compileMs": 699,
+    "bones": 22,
+    "cubes": 33,
+    "triangles": 0,
+    "pose": {
+      "evaluations": 4638,
+      "max_error": 0.04935160450824411,
+      "samples": 155,
+      "tolerance": 0.05
+    },
+    "warnings": [
+      "Assuming 2 second expression period for animation.bat.fly",
+      "Assuming 2 second expression period for animation.bat.walk",
+      "Assuming 2 second expression period for animation.bat.idle",
+      "Assuming 2 second expression period for animation.bat.spin"
+    ],
+    "source": "geckolib-1.18"
+  },
+  {
+    "kind": "gecko",
+    "id": "bike",
+    "hashes": {
+      "bike.geo.json": "a54c611155d1674e796d7f84728aa65f24efa9c0ebfdca9d23539abe1d6acef1",
+      "bike.png": "dd555f3f3a0d5a4810ead0b58f66d41b65a694fe55559f3e574612ac9990b4ad",
+      "bike.animation.json": "0617b1ca2305e0d99bd602e7f3a81335d832ce26ba0ec4fc44e0e87682d796ed"
+    },
+    "ok": false,
+    "wallMs": 268,
+    "peakRSSMiB": 64.44,
+    "error": "{\"level\":\"error\",\"message\":\"java.lang.IllegalArgumentException: Runtime query query.yaw_speed needs an explicit numeric molang.query.yaw_speed binding. It is frozen at compile time\"}",
+    "source": "geckolib-1.18"
+  },
+  {
+    "kind": "gecko",
+    "id": "creeper",
+    "hashes": {
+      "creeper.geo.json": "ad59f3e3c9832a6bd00c0e6b6114df18c1018d391f2dd4dc4b3f53cb5305ff64",
+      "creeper.png": "424571473975f2553e09c67ce6bacda0fe54432ecbde2d52f38ab6e806a756f2",
+      "creeper.animation.json": "55a96017f69ea5371d1b53246ab15c750db5c7bbd8b8ed4083b5f086d2ef799a"
+    },
+    "ok": true,
+    "wallMs": 783,
+    "peakRSSMiB": 127.15,
+    "packBytes": 43798,
+    "pngBytes": 1858,
+    "compileMs": 648,
+    "bones": 12,
+    "cubes": 7,
+    "triangles": 0,
+    "pose": {
+      "evaluations": 2693,
+      "max_error": 0.049701587930289615,
+      "samples": 147,
+      "tolerance": 0.05
+    },
+    "warnings": [],
+    "source": "geckolib-1.18"
+  },
+  {
+    "kind": "gecko",
+    "id": "extendedrendererentity",
+    "hashes": {
+      "extendedrendererentity.geo.json": "2e5758a9c66a6ef520bb471a8c35f6e60f2d1ed106c07c87f35cf1207793ebae",
+      "extendedrendererentity.png": "29e3cf66bf109ac1f8e537d958724ca4bb460902db49dc0afdb4680f03aaa03a",
+      "extendedrendererentity.animation.json": "1986f91f9cba328f4fa5ce6d416a303835a2460c00067c2477e166c674d1a9dd"
+    },
+    "ok": true,
+    "wallMs": 753,
+    "peakRSSMiB": 124.24,
+    "packBytes": 45557,
+    "pngBytes": 3496,
+    "compileMs": 617,
+    "bones": 28,
+    "cubes": 32,
+    "triangles": 0,
+    "pose": {
+      "evaluations": 4788,
+      "max_error": 0.0060147659820177215,
+      "samples": 62,
+      "tolerance": 0.05
+    },
+    "warnings": [
+      "Non-skeletal particle_effects not encoded for animation.biped.arms.cast-spell"
+    ],
+    "source": "geckolib-1.18"
+  },
+  {
+    "kind": "gecko",
+    "id": "fertilizer",
+    "hashes": {
+      "fertilizer.geo.json": "4fb6cbf37dc882c822b91740e0337b6cf3786b76e18514255bf5ef905205956f",
+      "fertilizer.png": "608ae9c750f9a1f1fba87fd7fdec37bc03beaab369f2c9e95008516c79ca5d2b",
+      "fertilizer.animation.json": "bacf607a5d1fa0c9f118fd9414975f343d1e777297c0c37af856759df6d74096"
+    },
+    "ok": true,
+    "wallMs": 806,
+    "peakRSSMiB": 124.24,
+    "packBytes": 47605,
+    "pngBytes": 5628,
+    "compileMs": 668,
+    "bones": 36,
+    "cubes": 33,
+    "triangles": 0,
+    "pose": {
+      "evaluations": 2340,
+      "max_error": 0.0008326062160859881,
+      "samples": 4,
+      "tolerance": 0.05
+    },
+    "warnings": [],
+    "source": "geckolib-1.18"
+  },
+  {
+    "kind": "gecko",
+    "id": "gecko_habitat",
+    "hashes": {
+      "gecko_habitat.geo.json": "05c61aa8b84daa6d0bf409cbd44207f70edd9b630ae9415526c9329ec9787c7d",
+      "gecko_habitat.png": "c6637872735e6b74674043df62df64f58fe7f9fac93ac62ac5224f04d2e9d5fe",
+      "gecko_habitat.animation.json": "884b179a9d2a7e85844d5ae9cb12adcd0ee18da53bd63b3c87cf7a8c53847d29"
+    },
+    "ok": false,
+    "wallMs": 241,
+    "peakRSSMiB": 62.21,
+    "error": "{\"level\":\"error\",\"message\":\"java.lang.IllegalArgumentException: Inverted extent on root axis y size=0.0 inflate=-0.01 stretch=1.0. Fix the source winding before export\"}",
+    "source": "geckolib-1.18"
+  },
+  {
+    "kind": "gecko",
+    "id": "pistol",
+    "hashes": {
+      "pistol.geo.json": "85606e7f913a55e662dc980660fe8a752efbd1eb634170f41af6ac559772ca67",
+      "pistol.png": "75565aa6bc2a27a62b241050a648bccc3299ee7e1a51cf6bae606fd7dafb40dc",
+      "pistol.animation.json": "b06b6f5a3705a96d69a9e1e3bf1932b80f5515fb4c779058775df8200bee7ce2"
+    },
+    "ok": true,
+    "wallMs": 740,
+    "peakRSSMiB": 124.25,
+    "packBytes": 45847,
+    "pngBytes": 3888,
+    "compileMs": 586,
+    "bones": 1,
+    "cubes": 46,
+    "triangles": 0,
+    "pose": {
+      "evaluations": 773,
+      "max_error": 0.014502271647576092,
+      "samples": 49,
+      "tolerance": 0.05
+    },
+    "warnings": [],
+    "source": "geckolib-1.18"
+  },
+  {
+    "kind": "gecko",
+    "id": "race_car",
+    "hashes": {
+      "race_car.geo.json": "d1a4f603055df6029222c29ee26d73c590d5acac86f4b03b74e43ab5db726343",
+      "race_car.png": "470cd81ea5ff6d39aaac759fc00e1e7a61485e15abed193ea00cc34afd21b864",
+      "race_car.animation.json": "0aa49865bf9c2d8804b469419b153ca6b9b932bbfde118086b3f079ba9abcc52"
+    },
+    "ok": true,
+    "wallMs": 767,
+    "peakRSSMiB": 122.57,
+    "packBytes": 44799,
+    "pngBytes": 3176,
+    "compileMs": 624,
+    "bones": 3,
+    "cubes": 24,
+    "triangles": 0,
+    "pose": {
+      "evaluations": 2322,
+      "max_error": 0.037541418824623474,
+      "samples": 6,
+      "tolerance": 0.05
+    },
+    "warnings": [
+      "Non-skeletal sound_effects not encoded for moving",
+      "Non-skeletal sound_effects not encoded for idle"
+    ],
+    "source": "geckolib-1.18"
+  },
+  {
+    "kind": "gecko",
+    "id": "rocket",
+    "hashes": {
+      "rocket.geo.json": "a5e09d057e89aff803a5c3c0cf9c12afff31edbbb49de8e3fb3776a40b5b4664",
+      "rocket.png": "06abe991a7ddaa05ec89af1e295ab41d2a5f3724a59cd1e38655b4792adcb49f",
+      "rocket.animation.json": "34e984376c0abd45165268a3998dfb76e769cdbbe78fea97318d5f8a7ee5262f"
+    },
+    "ok": true,
+    "wallMs": 708,
+    "peakRSSMiB": 124.58,
+    "packBytes": 44670,
+    "pngBytes": 2731,
+    "compileMs": 566,
+    "bones": 2,
+    "cubes": 29,
+    "triangles": 0,
+    "pose": {
+      "evaluations": 98,
+      "max_error": 0.0,
+      "samples": 0,
+      "tolerance": 0.05
+    },
+    "warnings": [],
+    "source": "geckolib-1.18"
+  },
+  {
+    "kind": "gecko",
+    "id": "bike",
+    "hashes": {
+      "bike.geo.json": "a54c611155d1674e796d7f84728aa65f24efa9c0ebfdca9d23539abe1d6acef1",
+      "bike.png": "dd555f3f3a0d5a4810ead0b58f66d41b65a694fe55559f3e574612ac9990b4ad",
+      "bike.animation.json": "bc59c761077e89c2f1b9da2792e347b847c673c11047f1ae2d5512ad388cc90a"
+    },
+    "ok": true,
+    "wallMs": 845,
+    "peakRSSMiB": 123.31,
+    "options": {
+      "molang": {
+        "query.yaw_speed": 0.25,
+        "query.distance_from_camera": 5,
+        "query.actor_count": 1
+      }
+    },
+    "packBytes": 47600,
+    "pngBytes": 5650,
+    "compileMs": 667,
+    "bones": 11,
+    "cubes": 12,
+    "triangles": 0,
+    "pose": {
+      "evaluations": 4638,
+      "max_error": 0.04880193935621218,
+      "samples": 315,
+      "tolerance": 0.05
+    },
+    "warnings": [
+      "Assuming 2 second expression period for misc.idle"
+    ]
+  }
+]

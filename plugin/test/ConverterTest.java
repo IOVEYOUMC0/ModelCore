@@ -19,6 +19,7 @@ public final class ConverterTest {
             checkFlight(root);
             checkDisableDuringBuild(root);
             checkJavaBuild(root);
+            checkNativeVariant(root);
             Path first = root.resolve(".converter-first");
             artifacts(first, "first");
             ArtifactStore.install(first, published, () -> {});
@@ -147,6 +148,39 @@ public final class ConverterTest {
             for (int i = 0; i < 100 && Files.exists(stage); i++) Thread.sleep(10);
             check(called.get() == 1 && Files.notExists(stage), "disable cancels callback and removes staging");
         } finally { converter.close(); }
+    }
+
+    private static void checkNativeVariant(Path root) throws Exception {
+        Path project=Files.createDirectory(root.resolve("variants"));
+        Files.createDirectory(project.resolve("pack"));
+        Files.createDirectory(project.resolve("examples"));
+        Files.copy(Path.of("examples/manta.bbmodel"),project.resolve("examples/manta.bbmodel"));
+        Files.writeString(project.resolve("pack/gallery.json"),"""
+            [{"file":"examples/manta.bbmodel","id":"fish","name":"Fish","animation":"idle","native_variant":"motion"},
+             {"file":"examples/manta.bbmodel","id":"rest","name":"Rest","animation":"static","native_variant":"static"}]
+            """);
+        var options=new lab.modelcore.pack.PackBuilder.Options(1,900,java.time.Duration.ofSeconds(60),256L<<20,root.resolve("cache"));
+        String version=null;
+        for(String name:java.util.List.of("cold","hot")) {
+            Path out=project.resolve(name);
+            lab.modelcore.pack.PackBuilder.build(project,out,options,null);
+            var build=ArtifactStore.validate(out);
+            var api=new ModelCoreServiceImpl(build,null,null,null);
+            check(api.modelForBackend("fish","ray").orElseThrow().id().equals("fish"),"Ray is still primary");
+            check(api.modelForBackend("FISH","native").orElseThrow().id().equals("fish.native"),"explicit Native variant");
+            check(api.modelForBackend("fish","mesh").isEmpty(),"no implicit backend");
+            check(api.modelForBackend("rest","native").orElseThrow().id().equals("rest.native")
+                && api.nativeSampler("rest").isEmpty(),"static Native variant has no rig");
+            var sample=api.nativeSampler("fish").orElseThrow();
+            check(sample.parts().size()==10 && sample.parts().getFirst().itemModel().equals(
+                "modelcore:native_motion/fish.native/0"),"virtual parts");
+            if(version!=null) check(version.equals(sample.version()),"rig identity independent of cache");
+            version=sample.version();
+            api.close();
+            float[] v=new float[10];
+            sample.sample(0,0,.25,v);
+            check(v[7]==1 && v[8]==1 && v[9]==1 && Float.isFinite(v[0]),"snapshot outlives service");
+        }
     }
 
     private static void checkJavaBuild(Path root) throws Exception {

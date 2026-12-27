@@ -31,7 +31,7 @@ final class ModelCache {
     static String key(Inputs in,Map<String,Object> options,int steps) {
         return Inputs.hash(json(map("compiler",PackBuilder.VERSION,"tile",5,"protocol","1.0",
             "client","26.3","pack",List.of(97,1),"backend",str(options,"backend","ray"),
-            "nativeReport","native".equals(options.get("backend"))?NativeRig.VERSION:0,
+            "nativeReport","native".equals(options.get("backend"))?List.of(NativeRig.VERSION,NativeRig.SCALED_VERSION):0,
             "options",options,"raySteps",steps,"dependencies",in.dependencies)).getBytes(UTF_8));
     }
     record Entry(Product product,byte[] png) {}

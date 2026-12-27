@@ -1,6 +1,5 @@
 package lab.modelcore.composer;
 
-import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -55,7 +54,8 @@ final class Meta {
 
     private static int number(Object value) {
         if (value instanceof Integer n) return n;
-        if (value instanceof BigDecimal n) return n.intValueExact();
+        if (value instanceof Long n) try { return Math.toIntExact(n); } catch (ArithmeticException ignored) { }
+        if (value instanceof java.math.BigDecimal n) try { return n.intValueExact(); } catch (ArithmeticException ignored) { }
         throw new IllegalArgumentException("版本号应为整数");
     }
 

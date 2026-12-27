@@ -84,9 +84,27 @@ public final class Json {
             case "false" -> false;
             case "null" -> null;
             default -> {
-                try { yield new BigDecimal(word); } catch (NumberFormatException error) { throw wrong(); }
+                try { yield number(word); } catch (NumberFormatException error) { throw wrong(); }
             }
         };
+    }
+
+    /**
+     * Keep decimal spelling and precision for fractional values, while avoiding a
+     * BigDecimal allocation for the integer-heavy model and adapter documents.
+     * JSON integers are exact in the range accepted by the Java model readers.
+     */
+    private static Number number(String word) {
+        if (word.indexOf('.') < 0 && word.indexOf('e') < 0 && word.indexOf('E') < 0) {
+            try {
+                long value = Long.parseLong(word);
+                if (value >= Integer.MIN_VALUE && value <= Integer.MAX_VALUE) return Integer.valueOf((int) value);
+                return Long.valueOf(value);
+            } catch (NumberFormatException ignored) {
+                // A very large integer still has to retain its exact decimal form.
+            }
+        }
+        return new BigDecimal(word);
     }
 
     private String string() {

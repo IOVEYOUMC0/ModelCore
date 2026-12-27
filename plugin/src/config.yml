@@ -16,6 +16,11 @@ native-motion:
   updates-per-second: 10
   # Half frequency beyond half this distance. Suspend when no ready viewer is in range.
   distance: 48
+  # LOD hysteresis in blocks. Must be less than a quarter of distance.
+  hysteresis: 2
+  # Optional extra throttling for slow, small motions. Zero disables it.
+  adaptive-error-mrad: 0
+  max-interval: 8
 
 # Optional /modelcore convert pipeline. The embedded Java compiler needs only the
 # ModelCore project directory; Python, NumPy, Pillow and a client JAR are not required.

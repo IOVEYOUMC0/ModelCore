@@ -1,0 +1,374 @@
+[
+  {
+    "level": "info",
+    "ok": true,
+    "models": 6,
+    "outfits": 2,
+    "packBytes": 121078,
+    "cacheHits": 0,
+    "elapsedMs": 1067,
+    "revision": "java7",
+    "mode": "cold",
+    "iteration": 0,
+    "peakRSSMiB": 137.54,
+    "wallMs": 1846,
+    "jarSha256": "78fc023e424cb19ecf317e473ebb2542ef9772f95331d8137a8d0eec0ee3e765",
+    "reportBytes": 100152,
+    "artifacts": {
+      "ModelCore-module.zip": "e06fb51e115afe904c3c3b82492df439d4881b39962ada91c04c8184eb7e567e",
+      "ModelCore.zip": "e672494cd2eeb46238d0b91b0c74dd80c8b1cd864711307a6da98479df777e29",
+      "models-report.json": "b6d0723b9913e90cfc72e5f1ca0c883218387c2c96741db85de1e5c966dfd69e",
+      "models.tsv": "a3cae87e6e2559b2292dd02943831dfe44eb9daf33e859eed4a6d4f50130fde1",
+      "sha1": "748fbd8e3e7b0aa7e1564cea45c3f80a8c4d2425"
+    },
+    "itemPngBytes": {
+      "alpha.png": 109,
+      "courier.png": 3632,
+      "lantern.png": 3155,
+      "manta.png": 6037,
+      "native_lantern.png": 1315,
+      "native_manta.png": 974
+    }
+  },
+  {
+    "level": "info",
+    "ok": true,
+    "models": 6,
+    "outfits": 2,
+    "packBytes": 121078,
+    "cacheHits": 6,
+    "elapsedMs": 355,
+    "revision": "java7",
+    "mode": "warm",
+    "iteration": 0,
+    "peakRSSMiB": 119.45,
+    "wallMs": 1025,
+    "jarSha256": "78fc023e424cb19ecf317e473ebb2542ef9772f95331d8137a8d0eec0ee3e765",
+    "reportBytes": 100152,
+    "artifacts": {
+      "ModelCore-module.zip": "e06fb51e115afe904c3c3b82492df439d4881b39962ada91c04c8184eb7e567e",
+      "ModelCore.zip": "e672494cd2eeb46238d0b91b0c74dd80c8b1cd864711307a6da98479df777e29",
+      "models-report.json": "b6d0723b9913e90cfc72e5f1ca0c883218387c2c96741db85de1e5c966dfd69e",
+      "models.tsv": "a3cae87e6e2559b2292dd02943831dfe44eb9daf33e859eed4a6d4f50130fde1",
+      "sha1": "748fbd8e3e7b0aa7e1564cea45c3f80a8c4d2425"
+    },
+    "itemPngBytes": {
+      "alpha.png": 109,
+      "courier.png": 3632,
+      "lantern.png": 3155,
+      "manta.png": 6037,
+      "native_lantern.png": 1315,
+      "native_manta.png": 974
+    }
+  },
+  {
+    "level": "info",
+    "ok": true,
+    "models": 6,
+    "outfits": 2,
+    "packBytes": 121078,
+    "cacheHits": 0,
+    "elapsedMs": 1094,
+    "revision": "java8",
+    "mode": "cold",
+    "iteration": 0,
+    "peakRSSMiB": 145.43,
+    "wallMs": 1808,
+    "jarSha256": "188bb8cba4405f05d929befccade1f5ac5cb85661e7f82a8cfc54d8fd64c31d8",
+    "reportBytes": 69991,
+    "artifacts": {
+      "ModelCore-module.zip": "e06fb51e115afe904c3c3b82492df439d4881b39962ada91c04c8184eb7e567e",
+      "ModelCore.zip": "e672494cd2eeb46238d0b91b0c74dd80c8b1cd864711307a6da98479df777e29",
+      "models-report.json": "bb752ef608552a9a3872d21b0e5b725ffa26051029b3a574ec8f035e6eda6901",
+      "models.tsv": "82f6da545e4a2d613fd72710b261a6a01ce73749b9d6a297dd6c0d533095708e",
+      "sha1": "748fbd8e3e7b0aa7e1564cea45c3f80a8c4d2425"
+    },
+    "itemPngBytes": {
+      "alpha.png": 109,
+      "courier.png": 3632,
+      "lantern.png": 3155,
+      "manta.png": 6037,
+      "native_lantern.png": 1315,
+      "native_manta.png": 974
+    }
+  },
+  {
+    "level": "info",
+    "ok": true,
+    "models": 6,
+    "outfits": 2,
+    "packBytes": 121078,
+    "cacheHits": 6,
+    "elapsedMs": 367,
+    "revision": "java8",
+    "mode": "warm",
+    "iteration": 0,
+    "peakRSSMiB": 124.09,
+    "wallMs": 1056,
+    "jarSha256": "188bb8cba4405f05d929befccade1f5ac5cb85661e7f82a8cfc54d8fd64c31d8",
+    "reportBytes": 69991,
+    "artifacts": {
+      "ModelCore-module.zip": "e06fb51e115afe904c3c3b82492df439d4881b39962ada91c04c8184eb7e567e",
+      "ModelCore.zip": "e672494cd2eeb46238d0b91b0c74dd80c8b1cd864711307a6da98479df777e29",
+      "models-report.json": "bb752ef608552a9a3872d21b0e5b725ffa26051029b3a574ec8f035e6eda6901",
+      "models.tsv": "82f6da545e4a2d613fd72710b261a6a01ce73749b9d6a297dd6c0d533095708e",
+      "sha1": "748fbd8e3e7b0aa7e1564cea45c3f80a8c4d2425"
+    },
+    "itemPngBytes": {
+      "alpha.png": 109,
+      "courier.png": 3632,
+      "lantern.png": 3155,
+      "manta.png": 6037,
+      "native_lantern.png": 1315,
+      "native_manta.png": 974
+    }
+  },
+  {
+    "level": "info",
+    "ok": true,
+    "models": 6,
+    "outfits": 2,
+    "packBytes": 121078,
+    "cacheHits": 0,
+    "elapsedMs": 1031,
+    "revision": "java8",
+    "mode": "cold",
+    "iteration": 1,
+    "peakRSSMiB": 154.73,
+    "wallMs": 1718,
+    "jarSha256": "188bb8cba4405f05d929befccade1f5ac5cb85661e7f82a8cfc54d8fd64c31d8",
+    "reportBytes": 69991,
+    "artifacts": {
+      "ModelCore-module.zip": "e06fb51e115afe904c3c3b82492df439d4881b39962ada91c04c8184eb7e567e",
+      "ModelCore.zip": "e672494cd2eeb46238d0b91b0c74dd80c8b1cd864711307a6da98479df777e29",
+      "models-report.json": "bb752ef608552a9a3872d21b0e5b725ffa26051029b3a574ec8f035e6eda6901",
+      "models.tsv": "82f6da545e4a2d613fd72710b261a6a01ce73749b9d6a297dd6c0d533095708e",
+      "sha1": "748fbd8e3e7b0aa7e1564cea45c3f80a8c4d2425"
+    },
+    "itemPngBytes": {
+      "alpha.png": 109,
+      "courier.png": 3632,
+      "lantern.png": 3155,
+      "manta.png": 6037,
+      "native_lantern.png": 1315,
+      "native_manta.png": 974
+    }
+  },
+  {
+    "level": "info",
+    "ok": true,
+    "models": 6,
+    "outfits": 2,
+    "packBytes": 121078,
+    "cacheHits": 6,
+    "elapsedMs": 368,
+    "revision": "java8",
+    "mode": "warm",
+    "iteration": 1,
+    "peakRSSMiB": 123.25,
+    "wallMs": 1075,
+    "jarSha256": "188bb8cba4405f05d929befccade1f5ac5cb85661e7f82a8cfc54d8fd64c31d8",
+    "reportBytes": 69991,
+    "artifacts": {
+      "ModelCore-module.zip": "e06fb51e115afe904c3c3b82492df439d4881b39962ada91c04c8184eb7e567e",
+      "ModelCore.zip": "e672494cd2eeb46238d0b91b0c74dd80c8b1cd864711307a6da98479df777e29",
+      "models-report.json": "bb752ef608552a9a3872d21b0e5b725ffa26051029b3a574ec8f035e6eda6901",
+      "models.tsv": "82f6da545e4a2d613fd72710b261a6a01ce73749b9d6a297dd6c0d533095708e",
+      "sha1": "748fbd8e3e7b0aa7e1564cea45c3f80a8c4d2425"
+    },
+    "itemPngBytes": {
+      "alpha.png": 109,
+      "courier.png": 3632,
+      "lantern.png": 3155,
+      "manta.png": 6037,
+      "native_lantern.png": 1315,
+      "native_manta.png": 974
+    }
+  },
+  {
+    "level": "info",
+    "ok": true,
+    "models": 6,
+    "outfits": 2,
+    "packBytes": 121078,
+    "cacheHits": 0,
+    "elapsedMs": 1098,
+    "revision": "java7",
+    "mode": "cold",
+    "iteration": 1,
+    "peakRSSMiB": 140.17,
+    "wallMs": 1772,
+    "jarSha256": "78fc023e424cb19ecf317e473ebb2542ef9772f95331d8137a8d0eec0ee3e765",
+    "reportBytes": 100152,
+    "artifacts": {
+      "ModelCore-module.zip": "e06fb51e115afe904c3c3b82492df439d4881b39962ada91c04c8184eb7e567e",
+      "ModelCore.zip": "e672494cd2eeb46238d0b91b0c74dd80c8b1cd864711307a6da98479df777e29",
+      "models-report.json": "b6d0723b9913e90cfc72e5f1ca0c883218387c2c96741db85de1e5c966dfd69e",
+      "models.tsv": "a3cae87e6e2559b2292dd02943831dfe44eb9daf33e859eed4a6d4f50130fde1",
+      "sha1": "748fbd8e3e7b0aa7e1564cea45c3f80a8c4d2425"
+    },
+    "itemPngBytes": {
+      "alpha.png": 109,
+      "courier.png": 3632,
+      "lantern.png": 3155,
+      "manta.png": 6037,
+      "native_lantern.png": 1315,
+      "native_manta.png": 974
+    }
+  },
+  {
+    "level": "info",
+    "ok": true,
+    "models": 6,
+    "outfits": 2,
+    "packBytes": 121078,
+    "cacheHits": 6,
+    "elapsedMs": 371,
+    "revision": "java7",
+    "mode": "warm",
+    "iteration": 1,
+    "peakRSSMiB": 123.68,
+    "wallMs": 1105,
+    "jarSha256": "78fc023e424cb19ecf317e473ebb2542ef9772f95331d8137a8d0eec0ee3e765",
+    "reportBytes": 100152,
+    "artifacts": {
+      "ModelCore-module.zip": "e06fb51e115afe904c3c3b82492df439d4881b39962ada91c04c8184eb7e567e",
+      "ModelCore.zip": "e672494cd2eeb46238d0b91b0c74dd80c8b1cd864711307a6da98479df777e29",
+      "models-report.json": "b6d0723b9913e90cfc72e5f1ca0c883218387c2c96741db85de1e5c966dfd69e",
+      "models.tsv": "a3cae87e6e2559b2292dd02943831dfe44eb9daf33e859eed4a6d4f50130fde1",
+      "sha1": "748fbd8e3e7b0aa7e1564cea45c3f80a8c4d2425"
+    },
+    "itemPngBytes": {
+      "alpha.png": 109,
+      "courier.png": 3632,
+      "lantern.png": 3155,
+      "manta.png": 6037,
+      "native_lantern.png": 1315,
+      "native_manta.png": 974
+    }
+  },
+  {
+    "level": "info",
+    "ok": true,
+    "models": 6,
+    "outfits": 2,
+    "packBytes": 121078,
+    "cacheHits": 0,
+    "elapsedMs": 1034,
+    "revision": "java7",
+    "mode": "cold",
+    "iteration": 2,
+    "peakRSSMiB": 137.75,
+    "wallMs": 1708,
+    "jarSha256": "78fc023e424cb19ecf317e473ebb2542ef9772f95331d8137a8d0eec0ee3e765",
+    "reportBytes": 100152,
+    "artifacts": {
+      "ModelCore-module.zip": "e06fb51e115afe904c3c3b82492df439d4881b39962ada91c04c8184eb7e567e",
+      "ModelCore.zip": "e672494cd2eeb46238d0b91b0c74dd80c8b1cd864711307a6da98479df777e29",
+      "models-report.json": "b6d0723b9913e90cfc72e5f1ca0c883218387c2c96741db85de1e5c966dfd69e",
+      "models.tsv": "a3cae87e6e2559b2292dd02943831dfe44eb9daf33e859eed4a6d4f50130fde1",
+      "sha1": "748fbd8e3e7b0aa7e1564cea45c3f80a8c4d2425"
+    },
+    "itemPngBytes": {
+      "alpha.png": 109,
+      "courier.png": 3632,
+      "lantern.png": 3155,
+      "manta.png": 6037,
+      "native_lantern.png": 1315,
+      "native_manta.png": 974
+    }
+  },
+  {
+    "level": "info",
+    "ok": true,
+    "models": 6,
+    "outfits": 2,
+    "packBytes": 121078,
+    "cacheHits": 6,
+    "elapsedMs": 382,
+    "revision": "java7",
+    "mode": "warm",
+    "iteration": 2,
+    "peakRSSMiB": 122.86,
+    "wallMs": 1083,
+    "jarSha256": "78fc023e424cb19ecf317e473ebb2542ef9772f95331d8137a8d0eec0ee3e765",
+    "reportBytes": 100152,
+    "artifacts": {
+      "ModelCore-module.zip": "e06fb51e115afe904c3c3b82492df439d4881b39962ada91c04c8184eb7e567e",
+      "ModelCore.zip": "e672494cd2eeb46238d0b91b0c74dd80c8b1cd864711307a6da98479df777e29",
+      "models-report.json": "b6d0723b9913e90cfc72e5f1ca0c883218387c2c96741db85de1e5c966dfd69e",
+      "models.tsv": "a3cae87e6e2559b2292dd02943831dfe44eb9daf33e859eed4a6d4f50130fde1",
+      "sha1": "748fbd8e3e7b0aa7e1564cea45c3f80a8c4d2425"
+    },
+    "itemPngBytes": {
+      "alpha.png": 109,
+      "courier.png": 3632,
+      "lantern.png": 3155,
+      "manta.png": 6037,
+      "native_lantern.png": 1315,
+      "native_manta.png": 974
+    }
+  },
+  {
+    "level": "info",
+    "ok": true,
+    "models": 6,
+    "outfits": 2,
+    "packBytes": 121078,
+    "cacheHits": 0,
+    "elapsedMs": 1045,
+    "revision": "java8",
+    "mode": "cold",
+    "iteration": 2,
+    "peakRSSMiB": 146.7,
+    "wallMs": 1730,
+    "jarSha256": "188bb8cba4405f05d929befccade1f5ac5cb85661e7f82a8cfc54d8fd64c31d8",
+    "reportBytes": 69991,
+    "artifacts": {
+      "ModelCore-module.zip": "e06fb51e115afe904c3c3b82492df439d4881b39962ada91c04c8184eb7e567e",
+      "ModelCore.zip": "e672494cd2eeb46238d0b91b0c74dd80c8b1cd864711307a6da98479df777e29",
+      "models-report.json": "bb752ef608552a9a3872d21b0e5b725ffa26051029b3a574ec8f035e6eda6901",
+      "models.tsv": "82f6da545e4a2d613fd72710b261a6a01ce73749b9d6a297dd6c0d533095708e",
+      "sha1": "748fbd8e3e7b0aa7e1564cea45c3f80a8c4d2425"
+    },
+    "itemPngBytes": {
+      "alpha.png": 109,
+      "courier.png": 3632,
+      "lantern.png": 3155,
+      "manta.png": 6037,
+      "native_lantern.png": 1315,
+      "native_manta.png": 974
+    }
+  },
+  {
+    "level": "info",
+    "ok": true,
+    "models": 6,
+    "outfits": 2,
+    "packBytes": 121078,
+    "cacheHits": 6,
+    "elapsedMs": 393,
+    "revision": "java8",
+    "mode": "warm",
+    "iteration": 2,
+    "peakRSSMiB": 121.05,
+    "wallMs": 1038,
+    "jarSha256": "188bb8cba4405f05d929befccade1f5ac5cb85661e7f82a8cfc54d8fd64c31d8",
+    "reportBytes": 69991,
+    "artifacts": {
+      "ModelCore-module.zip": "e06fb51e115afe904c3c3b82492df439d4881b39962ada91c04c8184eb7e567e",
+      "ModelCore.zip": "e672494cd2eeb46238d0b91b0c74dd80c8b1cd864711307a6da98479df777e29",
+      "models-report.json": "bb752ef608552a9a3872d21b0e5b725ffa26051029b3a574ec8f035e6eda6901",
+      "models.tsv": "82f6da545e4a2d613fd72710b261a6a01ce73749b9d6a297dd6c0d533095708e",
+      "sha1": "748fbd8e3e7b0aa7e1564cea45c3f80a8c4d2425"
+    },
+    "itemPngBytes": {
+      "alpha.png": 109,
+      "courier.png": 3632,
+      "lantern.png": 3155,
+      "manta.png": 6037,
+      "native_lantern.png": 1315,
+      "native_manta.png": 974
+    }
+  }
+]

@@ -16,6 +16,7 @@ public final class ModelReader {
     private final Map<String,Object> options;
     private final Map<String,Map<String,Object>> parts=new LinkedHashMap<>(), groups=new HashMap<>();
     private final Set<String> visited=new HashSet<>();
+    private final Set<String> excludedGroups=new HashSet<>();
     private final Map<String,Integer> slots=new HashMap<>();
     private final Set<Integer> emissive=new HashSet<>();
     private String kind="";
@@ -180,6 +181,35 @@ public final class ModelReader {
             scene.textures.add(new Texture(image,width/u,(whole?height:fh)/v,frames,timing.fps()));
         } finally { reader.dispose(); }
     }
+    /** Only accept literal assignments. Do not run editor scripts or infer unbound runtime queries. */
+    static Map<String,Object> withPlaceholders(Map<String,Object> doc,Map<String,Object> options) {
+        Map<String,Object> defaults=new LinkedHashMap<>();
+        var explicit=sub(options,"molang");
+        for(String field:List.of("variable_placeholders","animation_variable_placeholders")) {
+            if(!(doc.get(field) instanceof String source) || source.isBlank()) continue;
+            require(source.length()<=65536,"Blockbench placeholder size limit");
+            for(String line:source.split("[;\\r\\n]")) {
+                Budget.poll();
+                int equals=line.indexOf('=');
+                if(equals<=0) continue;
+                String key=line.substring(0,equals).strip().toLowerCase(Locale.ROOT);
+                if(!key.matches("[a-z_][a-z0-9_]{0,63}") || explicit.containsKey(key)) continue;
+                String value=line.substring(equals+1).strip();
+                if(!value.matches("[+-]?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?")) continue;
+                Double literal=num(value);
+                var old=defaults.putIfAbsent(key,literal);
+                require(old==null || old.equals(literal),"Conflicting Blockbench placeholder "+key+", bind it in molang");
+                require(defaults.size()<=256,"Blockbench placeholder count limit");
+            }
+        }
+        if(defaults.isEmpty()) return options;
+        defaults.putAll(explicit);
+        require(defaults.size()<=256,"Too many Molang parameters");
+        var resolved=new LinkedHashMap<>(options);
+        resolved.put("molang",defaults);
+        return resolved;
+    }
+
     private void blockbench(Map<String,Object> doc) throws IOException {
         scene.format=str(sub(doc,"meta"),"format_version","");
         require(scene.format.matches("[45]\\..*"),"Blockbench 4.x or 5.x required");
@@ -204,7 +234,7 @@ public final class ModelReader {
             Animation.gecko(scene,inputs.document(side),options);
         else {
             inputs.bytes(side);
-            Animation.blockbench(scene,rows(doc,"animations"),options,mirrored);
+            Animation.blockbench(scene,rows(doc,"animations"),withPlaceholders(doc,options),mirrored,excludedGroups);
         }
     }
     private void visit(Object node,int parent,int depth,double[] shift,String armature) {
@@ -218,6 +248,7 @@ public final class ModelReader {
         e.putAll(parts.getOrDefault(id,Map.of()));
         e.putAll(raw);
         if(!flag(e,"visibility",true) || !flag(e,"export",true)) {
+            if(e.containsKey("children") && e.containsKey("uuid")) excludedGroups.add(id);
             scene.warnings.add("Hidden or non-exported element "+id);
             return;
         }
@@ -257,7 +288,7 @@ public final class ModelReader {
                 meshes.add(()->mesh(e,bone,origin,rotation,table));
             }
             case "locator","null_object" -> {
-                require(!e.containsKey("ik_target") || str(e,"ik_target","").isEmpty(),"Bake IK before export");
+                require(!e.containsKey("ik_target") || str(e,"ik_target","").isEmpty(),"Bake IK before export: "+str(e,"name",id)+" targets "+str(e,"ik_target",""));
                 scene.locators.add(new Locator(str(e,"name",id),bone,pivot,angles));
             }
             case "camera","bounding_box","reference_image" -> scene.warnings.add("Excluded helper "+id);
@@ -412,7 +443,9 @@ public final class ModelReader {
             if(!geo) size[i]-=a[i];
             a[i]+=size[i]*.5;
             half[i]=(Math.abs(size[i])*.5+inflate)*s[i];
-            require(half[i]>=0,"Inverted extent");
+            require(half[i]>=0,"Inverted extent on "+(geo?str(bone,"name","bone"):str(e,"name","cube"))
+                +" axis "+"xyz".charAt(i)+" size="+size[i]+" inflate="+inflate+" stretch="+s[i]
+                +". Fix the source winding before export");
             half[i]=Math.max(.003,half[i]);
         }
         if(flag(e,"rescale",false)) for(int axis=0;axis<3;axis++) {

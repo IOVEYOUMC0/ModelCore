@@ -48,7 +48,7 @@ version 输出编译器和缓存协议版本
 
 ## 覆盖矩阵
 
-本轮基于本地 `9490503849949ac4e40c27d707f92324c43d350e`，编译器版本为 `2.0.0-java-7`。六个 Gradle 模块、V5 布局和生产 GLSL 保持不变。参见 [本轮性能、外模与实机验证](compiler/JAVA7.md) 和 [44 个差异像素的定位及 JFR 数据](compiler/JAVA6.md)。
+本轮基于本地 `7c3f0a4`，编译器版本为 `2.0.0-java-8`。参见 [动态 Native 与外部集成实测](compiler/JAVA8.md)。六个 Gradle 模块、V5 布局和生产 GLSL 保持不变。参见 [上一轮性能、外模与实机验证](compiler/JAVA7.md) 和 [44 个差异像素的定位及 JFR 数据](compiler/JAVA6.md)。
 
 | Python 参考路径与功能 | Java 实现 | 边界与诊断 |
 |---|---|---|
@@ -62,7 +62,7 @@ version 输出编译器和缓存协议版本
 | `wardrobe.py` 的时装 | `Wardrobe` 生成 256² 图集，含七个身体部位的绑定、动作、逐帧边界、朝向和材质 | 1–96 个立方体，最多 120 帧。拒绝三角形、剪切、镜像、翻页和超容量采样，避免自动降低指定帧数。纹理缩放有警告 |
 | `encode.py` 的 Ray v5 | 主后端。`MotionTable`、`TrackEncoder`、`RayTile` 和 `Index` 实现 5/7 字图元、固定点姿态、材质共享、BLAS、TLAS 和窗口目录 | 保留完整输入几何，尚未迁移 Python 全部无损内面剔除、任意分块排版和按窗口优化的树。显式开启 cull 时提示保留面 |
 | `encode.py` 的 Mesh | 实验后端。`Mesh` 为静态立方体和三角形生成 4×6 描述符，包含 south/east 载体、角点、UV 偏移、法线和光照 | 仅静态贴图和绑定姿态。已有字节级测试，尚未用真实客户端验证子组解码 |
-| 原版 Native | `NativeModel` 导出静态世界模型，`NativeRig` 另导出受约束的刚体轨迹和 `NativeDisplay` 插件 API。`native` 子命令的 ZIP 不带核心 Shader 和 Ray 索引 | 仅支持原版可表达的立方体。动态路线仍拒绝网格、翻页、自发光、隐藏骨骼、剪切、镜像和非刚体缩放 |
+| 原版 Native | `NativeModel` 导出静态世界模型，`NativeRig` 另导出受约束的刚体轨迹和 `NativeDisplay` 插件 API。`native` 子命令的 ZIP 不带核心 Shader 和 Ray 索引 | 仅支持原版可表达的立方体。动态路线仍拒绝网格、翻页、自发光、隐藏骨骼、剪切、镜像和不可分解的相对缩放 |
 
 ## 动画压缩与误差
 
@@ -72,7 +72,7 @@ version 输出编译器和缓存协议版本
 
 默认姿态容差仍为 0.05 数据单位。有限采样无法证明任意高频 Molang、复合层或非单调时间映射在连续时间上的误差上界。
 
-动态 Native 已接入 Java 导出与插件实验 API。`NativeMotion.plan` 按多个动作中相对首个可见姿态的变换和可见性分组，`NativeRig` 编码每组轨迹，插件用 `NativeDisplay` 管理 ItemDisplay 生命周期、暂停/恢复、缩放和距离 LOD。默认上限 64 个实体，24 格以内 10 Hz，至 48 格 5 Hz，更远暂停。实体发包量、多人压力和所有外部模型仍未完成验证。
+动态 Native 已接入 Java 导出与插件实验 API。`NativeMotion.plan` 按多个动作中相对首个可见姿态的变换和可见性分组，`NativeRig` 编码每组轨迹，插件用 `NativeDisplay` 管理 ItemDisplay 生命周期、暂停/恢复、缩放和距离 LOD。默认上限 64 个实体，24 格以内 10 Hz，至 48 格 5 Hz，更远暂停。默认有 2 格切档滞回。实测发包量与双客户端负载见 [Java 8 阶段报告](compiler/JAVA8.md)，双后端与纯采样示例见 [插件 API](PLUGIN_API.md)。
 
 ## Paper、预算与缓存
 

@@ -32,16 +32,16 @@ final class ArtifactStore {
     }
 
     record Build(Catalog catalog, PackPublisher.Published pack, Module module, Map<String, ModelDetails> details,
-                 Map<String, Stamp> validated,Map<String,NativeRig> rigs) {
+                 Map<String, Stamp> validated,Map<String,NativeRig> rigs,Map<String,String> rigVersions) {
         void checkUnchanged(Path directory) throws IOException {
             require(validated.equals(stamps(directory)), "staging changed after validation");
         }
-        Build { details = Map.copyOf(details); rigs=Map.copyOf(rigs); }
+        Build { details = Map.copyOf(details); rigs=Map.copyOf(rigs); rigVersions=Map.copyOf(rigVersions); }
         static Build manual(Path file) throws IOException {
             var catalog = Catalog.strict(file);
-            return new Build(catalog, new PackPublisher.Published("catalog-" + hash(file, "SHA-256")), null, Map.of(), Map.of(),Map.of());
+            return new Build(catalog, new PackPublisher.Published("catalog-" + hash(file, "SHA-256")), null, Map.of(), Map.of(),Map.of(),Map.of());
         }
-        static Build local(Catalog catalog) { return new Build(catalog, null, null, Map.of(), Map.of(),Map.of()); }
+        static Build local(Catalog catalog) { return new Build(catalog, null, null, Map.of(), Map.of(),Map.of(),Map.of()); }
     }
 
     static MessageDigest digest(String algorithm) {
@@ -85,6 +85,7 @@ final class ArtifactStore {
         require(rows.size() == catalog.size() + catalog.looks() - 1, "report size");
         Map<String, ModelDetails> details = new HashMap<>();
         Map<String,NativeRig> rigs = new HashMap<>();
+        Map<String,String> versions=new HashMap<>();
         try (ZipFile archive = new ZipFile(dir.resolve(PACK).toFile());
              ZipFile module = new ZipFile(dir.resolve(MODULE).toFile())) {
             var files = verify(archive);
@@ -108,11 +109,23 @@ final class ArtifactStore {
                 require("native".equals(row.get("backend")),id+" Native backend");
                 var rig=NativeRig.read(row);
                 rigs.put(id,rig);
+                // ZIP identity alone misses server-only changes to timing, grouping and tracks.
+                var identity=digest("SHA-256");
+                identity.update(Json.write(row.get("native_motion")).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                identity.update(Json.write(row.get("animations")).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                String texture=files.get("assets/modelcore/textures/item/"+id+".png");
+                require(texture!=null,id+" Native texture");
+                identity.update(texture.getBytes(java.nio.charset.StandardCharsets.US_ASCII));
                 for(int g=0;g<rig.groups();g++) {
                     String path=NativeRig.path(id,g);
                     expectedItems.add(path);
-                    require(files.containsKey("assets/modelcore/models/item/"+path+".json"),path);
+                    for(String folder:List.of("models/item/","items/")) {
+                        String hash=files.get("assets/modelcore/"+folder+path+".json");
+                        require(hash!=null,path);
+                        identity.update(hash.getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+                    }
                 }
+                versions.put(id,HexFormat.of().formatHex(identity.digest()));
             }
             for (String path : files.keySet()) {
                 if (path.startsWith("assets/modelcore/items/"))
@@ -166,10 +179,18 @@ final class ArtifactStore {
                 });
                 require(capabilities.contains("native_motion") == rigs.containsKey(id), id + " Native motion capabilities");
                 require(!capabilities.contains("vanilla_world") || "native".equals(backend), id + " vanilla world backend");
+                if(capabilities.contains("native_variant")) {
+                    String variant=id+".native";
+                    int slot=catalog.find(variant);
+                    require(backend.equals("ray") && variant.equals(row.get("native_variant")) && slot>=0
+                        && "native".equals(Json.object(rows.get(slot),variant).get("backend"))
+                        && model.clips().equals(catalog.get(slot).clips())
+                        && model.motions().equals(catalog.get(slot).motions()),id+" invalid Native variant");
+                }
                 details.put(id, new ModelDetails(backend, capabilities, box, pack.hash(), "1.0", 5, animationBounds));
             }
         }
-        return new Build(catalog, pack, Module.open(dir.resolve(MODULE)), details, validated,rigs);
+        return new Build(catalog, pack, Module.open(dir.resolve(MODULE)), details, validated,rigs,versions);
     }
 
     private static ModelDetails.Bounds bounds(Map<String, Object> row, String id) throws IOException {

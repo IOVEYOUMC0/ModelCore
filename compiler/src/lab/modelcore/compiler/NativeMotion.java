@@ -19,7 +19,8 @@ public final class NativeMotion {
         }
     }
     public record Group(List<Integer> bones,List<Integer> cubes,boolean moving) {}
-    public record Plan(List<Group> groups,Policy policy,int samples) {
+    public record Plan(List<Group> groups,Policy policy,int samples,boolean scaled) {
+        public Plan(List<Group> groups,Policy policy,int samples) { this(groups,policy,samples,false); }
         public boolean withinLimit() { return groups.size()<=policy.maxEntities; }
         /** One metadata update per moving group per viewer per interval. Excludes spawn/despawn. */
         public double updatesPerSecond(double distance,int viewers) {
@@ -38,7 +39,12 @@ public final class NativeMotion {
     private final double[] inverse,relative;
     private int samples;
     private long comparisons;
-    private boolean export;
+    private boolean export,verify,scaled,recheck;
+    private final double tolerance;
+    private final double[][] bounds;
+    private final boolean[] divergent,inexact;
+    private final int[] heads,links;
+    private final long[] cells;
 
     public static Plan plan(Scene scene,Map<String,Object> options,Policy policy,Budget budget) {
         return plan(scene,options,policy,budget,false);
@@ -48,22 +54,38 @@ public final class NativeMotion {
         require(scene.boxes.stream().noneMatch(Scene.Box::glow) &&
             scene.textures.stream().allMatch(t->t.frames()==1),"Native groups cannot preserve emissive or animated textures");
         try(var memory=budget.reserve(4096L*scene.bones.size()+(4L<<20)); var scope=budget.enter()) {
-            var planner=new NativeMotion(scene,budget);
+            double tolerance=Data.get(options,"native_group_error",0);
+            require(tolerance>=0 && tolerance<=.05,"native_group_error must be 0..0.05 author pixels");
+            var planner=new NativeMotion(scene,budget,tolerance);
             planner.export=export;
-            for(var clip:Animation.select(scene,options)) {
+            var clips=Animation.select(scene,options);
+            for(var clip:clips) {
                 if(export) require(clip.jumps().length==0,"Native motion cannot interpolate jumps in "+clip.name);
                 planner.sample(clip);
+            }
+            // Tolerance is non-transitive. After a class splits, its new representative must
+            // also satisfy earlier probes, including clips processed before the split.
+            if(planner.recheck) {
+                planner.verify=true;
+                for(var clip:clips) planner.sample(clip);
+                for(int i=0;i<planner.owner.length;i++) if(planner.divergent[i]) planner.owner[i]=i;
             }
             return planner.finish(policy);
         }
     }
 
-    private NativeMotion(Scene scene,Budget budget) {
+    private NativeMotion(Scene scene,Budget budget,double tolerance) {
+        this.tolerance=tolerance;
         this.scene=scene;
         this.budget=budget;
         bones=scene.boxes.stream().mapToInt(Scene.Box::bone).distinct().sorted().toArray();
         int n=bones.length;
         owner=new int[n]; next=new int[n];
+        heads=new int[Integer.highestOneBit(n)*4];
+        links=new int[n]; cells=new long[n];
+        bounds=new double[n][];
+        divergent=new boolean[n];
+        inexact=new boolean[n];
         bound=new boolean[n]; moving=new boolean[n];
         inverse=new double[12*n]; relative=new double[12*n];
         Arrays.setAll(stack,i->new Animation.Pose(scene));
@@ -120,6 +142,12 @@ public final class NativeMotion {
         require((long)++samples*scene.bones.size()<=1_000_000,"Native motion sample budget exceeded");
         clip.pose(scene,t,pose);
         var m=pose.matrix;
+        if(samples==1 && !verify && tolerance>0) for(var box:scene.boxes) {
+            budget.check();
+            int i=Arrays.binarySearch(bones,box.bone());
+            if(bounds[i]==null) bounds[i]=Geometry.empty();
+            Geometry.union(bounds[i],new Geometry(box,m,12*box.bone()).bounds);
+        }
         for(int i=0;i<bones.length;i++) {
             int bone=bones[i],p=12*bone,r=12*i;
             boolean shown=pose.shown[bone];
@@ -130,7 +158,8 @@ public final class NativeMotion {
                 require(TrackEncoder.det(m,p)>1e-9,"Native reflection or degenerate scale");
                 for(int c=0;c<3;c++) {
                     double length=dot(m,p+c,p+c);
-                    if(export) require(Math.abs(length-1)<1e-7,"Native motion requires rigid bones without scaling");
+                    scaled|=Math.abs(length-1)>=1e-7;
+                    if(export && !bound[i]) require(Math.abs(length-1)<1e-7,"Native requires unit scale at bind");
                     require(length>0 && Double.isFinite(length),"Invalid Native axis");
                     for(int j=0;j<c;j++) require(Math.abs(dot(m,p+c,p+j))<=1e-6*Math.sqrt(length*dot(m,p+j,p+j)),
                         "Native shear cannot be baked");
@@ -142,29 +171,106 @@ public final class NativeMotion {
                 }
                 bound[i]=true;
                 Affine.compose(m,p,inverse,r,relative,r);
+                if(export) checkAxes(relative,r);
                 for(int j=0;j<12;j++) {
                     double value=relative[r+j];
                     require(Double.isFinite(value),"Invalid Native pose");
                     moving[i]|=Math.abs(value-(j%5==0?1:0))>EPS;
                 }
             } else moving[i]=true;
-            // Split existing classes only. A later coincidence never erases a past difference.
-            next[i]=i;
-            for(int j=owner[i];j<i;j++) {
-                if(++comparisons%4096==0) budget.check();
-                require(comparisons<=64_000_000,"Native grouping budget exceeded");
-                if(owner[i]!=owner[j] || next[j]!=j || shown!=pose.shown[bones[j]]) continue;
-                if(!shown || equal(r,j*12)) { next[i]=j; break; }
-            }
         }
-        System.arraycopy(next,0,owner,0,owner.length);
+        if(verify) {
+            for(int i=0;i<bones.length;i++) if(i!=owner[i] && pose.shown[bones[i]] && !equal(i,owner[i]))
+                divergent[i]=true;
+            return;
+        }
+        partition(pose.shown);
     }
 
+    private void partition(boolean[] visible) {
+        // The previous class is a rolling fingerprint. Check its representative first.
+        // Only splits need a spatial index, and a singleton can never merge again.
+        int axis=-1;
+        for(int i=0;i<bones.length;i++) {
+            int parent=owner[i];
+            if(parent==i) continue;
+            boolean shown=visible[bones[i]];
+            if(shown==visible[bones[parent]] && (!shown || equal(i,parent))) continue;
+            if(axis<0) {
+                Arrays.fill(heads,-1);
+                System.arraycopy(owner,0,next,0,owner.length);
+                axis=0;
+                if(tolerance==0) {
+                    double spread=0;
+                    for(int k=0;k<12;k++) {
+                        double d=Math.abs(relative[12*i+k]-relative[12*parent+k]);
+                        if(d>spread) { spread=d; axis=k; }
+                    }
+                }
+            }
+            // Different translations can cancel rotations at a remote pivot. In error
+            // mode bucket only by history and visibility, then test the full bind AABB.
+            int range=shown && tolerance==0?1:0;
+            long cell=cells[i]=range==0?0:(long)Math.floor(relative[12*i+axis]/(4*EPS));
+            int best=i;
+            for(int delta=-range;delta<=range;delta++) {
+                long key=cell+delta;
+                for(int j=heads[bucket(owner[i],key,shown)];j>=0;j=links[j]) {
+                    if(++comparisons%4096==0) budget.check();
+                    require(comparisons<=64_000_000,"Native grouping budget exceeded");
+                    if(j<best && parent==owner[j] && key==cells[j] && shown==visible[bones[j]]
+                            && (!shown || equal(i,j))) best=j;
+                }
+            }
+            next[i]=best;
+            if(best!=i && (tolerance>0 || inexact[best])) recheck=true;
+            if(best==i) {
+                int slot=bucket(owner[i],cell,shown);
+                links[i]=heads[slot];
+                heads[slot]=i;
+            }
+        }
+        if(axis>=0) System.arraycopy(next,0,owner,0,owner.length);
+    }
+
+    private int bucket(int owner,long cell,boolean shown) {
+        long mixed=(owner*0x9e3779b9L+cell*0x85ebca6bL+(shown?1:0));
+        return (int)(mixed^(mixed>>>32)) & (heads.length-1);
+    }
     private static double dot(double[] m,int a,int b) {
         return m[a]*m[b]+m[a+4]*m[b+4]+m[a+8]*m[b+8];
     }
-    private boolean equal(int a,int b) {
-        for(int j=0;j<12;j++) if(Math.abs(relative[a+j]-relative[b+j])>EPS) return false;
+    static void checkAxes(double[] relative,int r) {
+        for(int a=0;a<3;a++) for(int b=0;b<a;b++)
+            require(Math.abs(dot(relative,r+a,r+b))<EPS*Math.sqrt(dot(relative,r+a,r+a)*dot(relative,r+b,r+b)),
+                "Native relative shear cannot be represented by left rotation and scale");
+    }
+    private boolean equal(int i,int j) {
+        if(tolerance>0) return matches(relative,12*i,relative,12*j,bounds[i],tolerance);
+        boolean exact=true;
+        for(int k=0;k<12;k++) {
+            double diff=relative[12*i+k]-relative[12*j+k];
+            if(Math.abs(diff)>EPS) return false;
+            exact&=diff==0;
+        }
+        inexact[i]|=!exact;
+        return true;
+    }
+    static boolean matches(double[] left,int a,double[] right,int b,double[] box,double tolerance) {
+        if(tolerance>0) {
+            // Convex Euclidean displacement attains its maximum at an AABB corner.
+            for(int corner=0;corner<8;corner++) {
+                double sum=0;
+                for(int r=0;r<12;r+=4) {
+                    double d=left[a+r+3]-right[b+r+3];
+                    for(int k=0;k<3;k++) d+=(left[a+r+k]-right[b+r+k])*box[k+3*((corner>>k)&1)];
+                    sum+=d*d;
+                }
+                if(sum>tolerance*tolerance) return false;
+            }
+            return true;
+        }
+        for(int j=0;j<12;j++) if(Math.abs(left[a+j]-right[b+j])>EPS) return false;
         return true;
     }
     private Plan finish(Policy policy) {
@@ -182,6 +288,6 @@ public final class NativeMotion {
         }
         var groups=new ArrayList<Group>();
         members.forEach((id,list)->groups.add(new Group(List.copyOf(list),List.copyOf(cubes.get(id)),active.contains(id))));
-        return new Plan(List.copyOf(groups),policy,samples);
+        return new Plan(List.copyOf(groups),policy,samples,scaled);
     }
 }

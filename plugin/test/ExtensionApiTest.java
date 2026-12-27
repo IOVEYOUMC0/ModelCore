@@ -30,6 +30,21 @@ public final class ExtensionApiTest {
         check(catalog.previews(java.util.Map.of())==catalog, "manual catalog keeps legacy preview");
         check(service.modelsWith("native_motion").isEmpty() && service.nativeMotion("courier").isEmpty(),
             "legacy catalog has no Native rig");
+        check(service.nativeSampler("manta").isEmpty(),"legacy catalog has no Native samples");
+        var near=NativeDisplays.Band.NEAR;
+        var far=NativeDisplays.Band.FAR;
+        var asleep=NativeDisplays.Band.ASLEEP;
+        check(NativeDisplays.band(25,48,2,near)==near && NativeDisplays.band(27,48,2,near)==far,"near hysteresis");
+        check(NativeDisplays.band(23,48,2,far)==far && NativeDisplays.band(21,48,2,far)==near,"far hysteresis");
+        check(NativeDisplays.band(49,48,2,far)==far && NativeDisplays.band(49,48,2,asleep)==asleep,"sleep hysteresis");
+        check(NativeDisplays.interval(2,8,.001,30,.001)==8 &&
+            NativeDisplays.interval(2,8,.001,1,.001)==2 && NativeDisplays.interval(2,8,0,30,.001)==2,"adaptive bound");
+        var identity=new float[]{0,0,0,0,0,0,1,1,1,1};
+        var opposite=identity.clone();
+        opposite[6]=-1;
+        check(NativeDisplays.same(identity,opposite,0),"antipodal quaternion dedup");
+        opposite[7]=Math.nextUp(1f);
+        check(!NativeDisplays.same(identity,opposite,0),"never ignore scale changes");
         var rig = new ModelCoreService.NativeMotionInfo(3, 2, 2, 4, 48);
         check(rig.interval(0)==2 && rig.interval(24)==2 && rig.interval(Math.nextUp(24.0))==4, "near LOD");
         check(rig.interval(48)==4 && rig.interval(Math.nextUp(48.0))==0, "far LOD");

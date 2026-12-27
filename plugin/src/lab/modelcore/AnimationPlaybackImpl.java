@@ -33,6 +33,19 @@ final class AnimationPlaybackImpl implements AnimationPlayback {
         startedAt = start;
     }
 
+    /**
+     * Rebase the server-side clock without rebuilding the carrier item.
+     *
+     * <p>This is used after a same-world teleport. The client-side carrier already
+     * contains the correct clock and sending it again would create a needless
+     * entity-metadata packet. A cross-world move still needs the normal carrier
+     * rebuild because game time belongs to the destination world.
+     */
+    AnimationPlaybackImpl rebase(World nextWorld, long start) {
+        if (nextWorld == world && start == startedAt) return this;
+        return new AnimationPlaybackImpl(source, model, state, nextWorld, valid, start);
+    }
+
     @Override public ModelInfo model() {
         return model;
     }

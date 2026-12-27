@@ -6,23 +6,21 @@
 
 # ModelCore
 
-**Interactive 3D model viewing and rendering inside vanilla Minecraft Dialogs.**
+A model compiler, resource-pack toolchain and Paper/Purpur runtime for vanilla Minecraft clients. ModelCore parses Blockbench, Bedrock and GeckoLib models and animations into a validated intermediate representation, then emits resource-pack data for the Ray, Mesh or Native backend.
 
-ModelCore uses Minecraft's native Dialog as its interface carrier, with custom fonts, transparent hit glyphs and text sprite objects as rendering entries. An offline compiler encodes model geometry, skeletons, animation, material references and spatial indexes into data textures. Client-side core GLSL shaders restore animated poses, evaluate visible surfaces and produce real-time 3D imagery during interface rendering.
+The compiler preserves geometry, bone poses, animation time, material and texture semantics. The Java compiler handles production builds, caches, budgets and cancellation cleanup. Python remains a reference compiler and differential-testing baseline. Shader Composer integrates the renderer into client core shaders. The Paper plugin loads catalogs, publishes packs, provides Dialog previews and manages wardrobe and Native display lifecycles.
 
-The interaction layer uses native Dialog click regions as server input and combines client-side hover hints to reconstruct view direction and zoom. Players can rotate continuously through 360 degrees, zoom, change animations and inspect outfits inside the vanilla interface without installing a client mod.
-
-The project also retains world-space, item and display-entity rendering plus Ray, Mesh and Native data paths, using them to explore the limits of the vanilla client rendering pipeline.
+Ray targets GPU ray intersection and complex animation. Mesh is an experimental static-geometry raster path. Native uses ordinary ItemDisplays for world models that must remain independent of the ModelCore core shaders. The backends share model parsing, textures and compilation caches while retaining explicit capability diagnostics.
 
 > This project is still experimental. Some features and third-party compatibility paths have not yet been fully verified.
 
 ## Features
 
-### Dialog interaction
+### Runtime and previews
 
 - Native Dialogs carry a fixed large-model studio, animation actions, a camera toolbar and settings interfaces.
 - Custom bitmap, space and control fonts provide transparent hit regions, pixel spacing, hover hints and visible pixel icons.
-- Model sprite objects placed in text layout route ordinary interface draws through ModelCore's core shaders.
+- Model sprite objects placed in text layout route ordinary interface draws through the ModelCore shader module.
 - Four visible font icons directly control turn left, turn right, zoom out and zoom in. Each click commits immediately and retains the client pointer.
 - The studio keeps one large fixed model canvas without a long ruler list, repeated thumbnail models or a confirmation-based number slider.
 - Wrapped yaw and zoom phases let repeated clicks cross both ends and complete a full 360-degree inspection.
@@ -52,7 +50,7 @@ The project also retains world-space, item and display-entity rendering plus Ray
 - Independent clocks, speed, and cycle phase for geometry animation and texture flipbooks.
 - Adaptive animation sampling and data texture encoding.
 
-### Rendering Performance
+### Compilation and runtime performance
 
 - Real-time GPU ray casting.
 - BVH hierarchical bounding volume spatial indexing.
@@ -83,12 +81,12 @@ CraftEngine is not required by the project.
 
 ## How It Works
 
-ModelCore does not depend on client mods and does not create a separate display entity for every model bone. “Vanilla client” describes the interface and rendering carrier. A Paper/Purpur server plugin can create Dialog content and respond to native control events.
+ModelCore does not depend on client mods. Ray and Mesh use resource-pack shaders. Native uses ordinary items and ItemDisplays. A Paper/Purpur server plugin can create Dialog content and respond to native control events.
 
 A Dialog viewing session combines four parts:
 
 1. **Interface carrier.** Native Dialogs provide a fixed model canvas, a toolbar, buttons and hover descriptions entirely inside the client interface.
-2. **Font and text entry.** Custom fonts provide fixed advances, transparent hit glyphs and visible pixel icons. Model sprites placed in the text layout cause ordinary interface draws to enter ModelCore's core shader.
+2. **Font and text entry.** Custom fonts provide fixed advances, transparent hit glyphs and visible pixel icons. Model sprites placed in the text layout cause ordinary interface draws to enter the ModelCore shader module.
 3. **Model data.** The offline compiler stores geometry, skeleton, animation, material and index data in textures. The client needs no display entity per bone and receives no per-frame pose stream.
 4. **Real-time rendering and reconstructed interaction.** GLSL evaluates the current animation, time, interface marker and camera parameters. The server immediately updates yaw and zoom from a selected studio icon.
 
@@ -125,13 +123,13 @@ ModelCore does not receive arbitrary continuous mouse coordinates. Dialog hover 
 >
 > Shader Composer resolves conflicts between resource-pack core shaders. It does not provide compatibility with third-party shader packs.
 
-ModelCore extends Minecraft core shaders. Resource packs that modify the same shaders require compatibility handling through Shader Composer or manual integration.
+ModelCore extends Minecraft core shaders. Resource packs that modify the same shaders require composition through Shader Composer or manual integration.
 
 Automatic composition is not guaranteed for every third-party shader.
 
 ## Performance
 
-ModelCore uses GPU spatial indexing, animation interpolation, and compact data encoding to reduce the rendering and storage cost of complex models.
+ModelCore uses GPU spatial indexing, animation interpolation, track trimming and compact data encoding to reduce the rendering and storage cost of complex models. Reports distinguish compiler time, pack size, server MSPT, network packets and client frame time. Estimates do not replace measurements.
 
 Actual performance depends on:
 
@@ -152,7 +150,7 @@ See the project verification documentation for test environments, performance me
 - Native accepts 26.3 cuboid Euler rotations. Set `native_motion: true` for experimental rigid groups. Triangles, shear, flipbooks, emissive materials and dynamic scaling are rejected.
 - The lightmap alpha data side channel is an experimental build option disabled by default and still requires OpenGL and Vulkan client validation.
 - New models and animations still require rebuilding and loading the resource pack.
-- Production conversion and `/modelcore convert` use the embedded Java compiler. Python, NumPy, Pillow and a client JAR are no longer required. Python remains an optional reference implementation; see [Java compiler](docs/JAVA_COMPILER.md) for current coverage.
+- Production conversion and `/modelcore convert` use the embedded Java compiler. Python, NumPy, Pillow and a client JAR are no longer required. Python remains a reference compiler and differential-testing baseline; see [Java compiler](docs/JAVA_COMPILER.md) for current coverage.
 - Runtime parameters are limited by the data channels exposed by the vanilla client.
 - The server cannot obtain arbitrary continuous pointer coordinates. Hover hints remain client-side. Interaction state is reconstructed from studio icon hits.
 - Low-end GPUs and additional hardware configurations still require further testing.
@@ -178,7 +176,7 @@ Project documentation covers:
 - CraftEngine integration
 - Verification and performance test records
 - [New model options](MODEL_OPTIONS_EN.md)
-- [Render backends and Iris compatibility levels](docs/RENDER_BACKENDS.md)
+- [Render backends and Iris support boundaries](docs/RENDER_BACKENDS.md)
 - [Backend measurements](docs/PERFORMANCE.md)
 - [External plugin API](docs/PLUGIN_API_EN.md)
 - [Java compiler, CLI and migration limits](docs/JAVA_COMPILER_EN.md)

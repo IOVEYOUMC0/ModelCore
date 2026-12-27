@@ -82,6 +82,7 @@ final class ExternalDisplays implements Listener {
 
     int clearAll() {
         int count = handles.size()+nativeDisplays.size();
+        nativeDisplays.clear(null,NativeDisplay.Reason.SHUTDOWN);
         for (String owner : List.copyOf(owned.keySet())) clear(owner);
         nativeDisplays.clear(null);
         return count;
@@ -136,7 +137,19 @@ final class ExternalDisplays implements Listener {
         return new DisplayAnimation(slot, old.speed(), old.playback(), old.phase());
     }
 
-    @EventHandler public void pluginDisabled(PluginDisableEvent event) { clear(event.getPlugin().getName()); }
+    @EventHandler public void pluginDisabled(PluginDisableEvent event) {
+        String name=event.getPlugin().getName();
+        nativeDisplays.clear(name,NativeDisplay.Reason.OWNER_DISABLED);
+        clear(name);
+    }
+    @EventHandler(priority=EventPriority.MONITOR,ignoreCancelled=true)
+    public void unloaded(org.bukkit.event.world.WorldUnloadEvent event) {
+        nativeDisplays.unload(event.getWorld());
+    }
+    @EventHandler public void unloaded(org.bukkit.event.world.EntitiesUnloadEvent event) {
+        if(nativeDisplays.size()==0) return;
+        for(var entity:event.getEntities()) if(entity instanceof ItemDisplay) nativeDisplays.removed(entity.getUniqueId());
+    }
     @EventHandler public void removed(EntityRemoveEvent event) {
         if (!(event.getEntity() instanceof ItemDisplay display)) return;
         nativeDisplays.removed(display.getUniqueId());
@@ -177,9 +190,21 @@ final class ExternalDisplays implements Listener {
         @Override public AnimationPlayback playback() { requireMain(); return playback; }
 
         private void apply(AnimationPlaybackImpl value) {
-            entity.setItemStack(value.itemStack());
+            // ItemDisplay marks its metadata dirty even when the new stack is
+            // equal to the current one. Moves can rebase the logical playback
+            // clock without changing the carrier, so avoid repeating that packet.
+            var nextStack = value.itemStack();
+            if (!nextStack.equals(entity.getItemStack())) entity.setItemStack(nextStack);
             playback = value;
             next = value.nextUpdateTick();
+        }
+
+        private void applyClock(AnimationPlaybackImpl value) {
+            playback = value;
+            // The carrier was deliberately not sent, so its existing refresh
+            // deadline remains authoritative. Recomputing it here could move a
+            // due update into the future while the entity still holds the old
+            // carrier stack.
         }
 
         private void set(Catalog.Model target, DisplayAnimation choice, long start) {
@@ -222,14 +247,28 @@ final class ExternalDisplays implements Listener {
         }
 
         @Override public boolean move(Location location) {
-            long age = display().getWorld().getGameTime() - playback.startedAt();
+            ItemDisplay current = display();
+            var previousWorld = current.getWorld();
+            long age = previousWorld.getGameTime() - playback.startedAt();
             teleporting = true;
             try {
-                if (!entity.teleport(location)) return false;
+                if (!current.teleport(location)) return false;
             } finally {
                 teleporting = false;
             }
-            set(model, playback.state(), entity.getWorld().getGameTime() - age);
+            if (current.getWorld() == previousWorld) {
+                // Keep the carrier stack untouched. Its client clock is already
+                // valid in this world. If its scheduled correction is already
+                // due, apply it now instead of delaying the refresh by a tick.
+                long now = previousWorld.getGameTime();
+                var rebased = playback.rebase(previousWorld, now - age);
+                if (next != Long.MAX_VALUE && now >= next) apply(rebased);
+                else applyClock(rebased);
+            } else {
+                // Game time is owned by the destination world, so rebuild the
+                // carrier while preserving the elapsed animation age.
+                set(model, playback.state(), current.getWorld().getGameTime() - age);
+            }
             return true;
         }
 

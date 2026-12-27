@@ -159,6 +159,33 @@ class CacheTest {
         try(var files=Files.list(root)) { assertTrue(files.noneMatch(p->p.toString().endsWith(".tmp"))); }
     }
 
+    @Test void dualBackendSharesSourceAndKeepsStableNames() throws Exception {
+        Files.createDirectory(root.resolve("pack"));
+        Files.createDirectory(root.resolve("examples"));
+        String source="examples/manta.bbmodel";
+        Files.copy(Path.of(source),root.resolve(source));
+        var gallery=root.resolve("pack/gallery.json");
+        var entry=map("file",source,"name","Manta","id","fish","native_variant","motion","animation","idle");
+        Files.writeString(gallery,json(List.of(entry)));
+        var opt=new PackBuilder.Options(2,900,Duration.ofSeconds(60),256L<<20,root.resolve("cache"));
+        Path cold=root.resolve("cold"),hot=root.resolve("hot"),nativeZip=root.resolve("native.zip");
+        assertEquals(List.of("fish","fish.native"),PackBuilder.build(root,cold,opt,null).models());
+        assertEquals(2,PackBuilder.build(root,hot,opt,null).cacheHits());
+        for(String file:PackBuilder.ARTIFACTS) assertEquals(-1,Files.mismatch(cold.resolve(file),hot.resolve(file)));
+        var report=list(Json.parse(Files.readString(cold.resolve(PackBuilder.REPORT))));
+        assertEquals("ray",obj(report.get(0)).get("backend"));
+        assertEquals("fish.native",obj(report.get(0)).get("native_variant"));
+        assertEquals(10,NativeRig.read(obj(report.get(1))).groups());
+        assertEquals(List.of("fish.native"),PackBuilder.buildNativeOnly(root,nativeZip,opt,null).models());
+        try(var zip=new ZipFile(nativeZip.toFile())) {
+            assertNull(zip.getEntry("assets/modelcore/items/fish.json"));
+            assertNotNull(zip.getEntry("assets/modelcore/items/native_motion/fish.native/0.json"));
+            assertTrue(zip.stream().noneMatch(e->e.getName().contains("shaders/")));
+        }
+        Files.writeString(gallery,json(List.of(entry,map("id","fish.native","file",source,"name","collision"))));
+        assertThrows(IllegalArgumentException.class,()->PackBuilder.catalog(root));
+    }
+
     @Test void groupedNativeItemsMatchBindGeometryAndCache() throws Exception {
         Files.createDirectory(root.resolve("pack"));
         Files.createDirectory(root.resolve("examples"));

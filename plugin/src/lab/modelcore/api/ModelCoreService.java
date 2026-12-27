@@ -41,6 +41,9 @@ public interface ModelCoreService {
     }
     /** Thread-safe. Only present for a validated, explicitly compiled Native motion rig. */
     default Optional<NativeMotionInfo> nativeMotion(String id) { return Optional.empty(); }
+    /** Immutable snapshot, safe to sample off-thread. Reacquire after a resource reload. */
+    default Optional<NativeSampler> nativeSampler(String id) { return Optional.empty(); }
+
     /** Find candidates such as "vanilla_world", "native_motion", "gui" or "animated" in the active catalog. */
     default List<ModelInfo> modelsWith(String capability) {
         return models().stream().filter(m->details(m.id()).map(d->d.capabilities().contains(capability))
@@ -49,6 +52,15 @@ public interface ModelCoreService {
     /** Primary thread. The group counts against the owner's display quota by physical entity. */
     default NativeDisplay placeNative(Plugin owner,Location at,String id,DisplayAnimation animation,float scale) {
         throw new UnsupportedOperationException("Native motion unavailable");
+    }
+
+    /** Select a physical resource explicitly. No client shader detection. */
+    default Optional<ModelInfo> modelForBackend(String id,String backend) {
+        return model(id).flatMap(m->details(m.id()).flatMap(d->{
+            if(d.backend().equals(backend)) return Optional.of(m);
+            if("native".equals(backend) && d.capabilities().contains("native_variant")) return model(m.id()+".native");
+            return Optional.empty();
+        }));
     }
 
     /** Thread-safe. Both values come from one successful transaction. */

@@ -37,6 +37,7 @@ final class ModelCoreRuntime {
     }
 
     void reload(ArtifactStore.Build build, PackPublisher.Delivery delivery) {
+        var previous=api.current().build();
         var old = sessions();
         var sessions = new PreviewSessions(plugin, build.catalog().previews(build.details()), packs);
         var snapshot = ModelCoreServiceImpl.snapshot(build, sessions, external, packs);
@@ -52,7 +53,7 @@ final class ModelCoreRuntime {
         retire(() -> packs.deploy(delivery));
         retire(old::unregister);
         retire(() -> world.clear(null));
-        retire(() -> external.nativeDisplays.clear(null));
+        retire(() -> external.nativeDisplays.migrate(previous,build));
         retire(() -> external.migrate(build.catalog(),build.rigs().keySet()));
     }
 

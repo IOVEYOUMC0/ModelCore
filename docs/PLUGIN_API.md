@@ -285,17 +285,53 @@ BetterModel 风格状态时，用不同 ID 和参数组分别调用导入器，�
 分组数和距离更新预算，再用 `placeNative(owner, location, id, animation, scale)` 创建一个
 由多个非持久 ItemDisplay 组成的 `NativeDisplay`。同一刚体组共享一个实体，插件只按活动组
 更新变换，并在没有已加载资源包的观察者或超出距离 LOD 时暂停更新。`NativeDisplay` 支持
-动作切换、暂停、恢复、缩放、单玩家可见性和整体移除。任何分组实体被外部删除、目录重载或
-所属插件禁用时，整个组都会被清理。
+动作切换、暂停、恢复、缩放、单玩家可见性和整体移除。实体按所有者及全局配额计费。
 
-动态 Native 按实际 ItemDisplay 数量计入插件和全局配额。它仍然拒绝三角网格、发光或翻页
-材质、隐藏骨骼、镜像/剪切/非刚体缩放等无法由原版 ItemDisplay 保留的输入。`playback()` 和
-`place()` 对带分组轨迹的模型会给出诊断，调用方应使用 `placeNative()`。此接口不改变渲染
-后端与 Iris 兼容级别中的后端限制。Mesh 仍为实验性后端，动态 Native 仍是原版物品路线的
-实验能力。
+### 同一逻辑模型的两种资源
+
+在 gallery 或模型侧车配置中显式选择双输出。例如下面的模型保留 `manta` 的 Ray 图标、世界载体与 GUI，同时生成 `manta.native`。若已有同名 ID，构建会报错。静态模型可配合 `animation: "static"` 使用 `native_variant: "static"`。单后端配置保持不变。
+
+```json
+{"id":"manta","name":"Manta","file":"examples/manta.bbmodel","animation":"idle","native_variant":"motion"}
+```
+
+```java
+var ray = api.modelForBackend("manta", "ray").orElseThrow();
+var vanilla = api.modelForBackend("manta", "native").orElseThrow();
+api.openPreview(viewer, ray.id(), 0);
+var display = api.placeNative(owner, at, "manta", DisplayAnimation.looping(0), 1f);
+display.onRetire(reason -> owner.getLogger().info("Manta retired " + reason));
+display.interpolate(true);
+display.move(destination, 3);
+display.transform(new org.joml.Vector3f(0, .25f, 0),
+    new org.joml.Quaternionf().rotateY(.5f), 1.2f, 3);
+display.visible(viewer, true);
+```
+
+`placeNative`、`nativeMotion` 和 `nativeSampler` 可以接收逻辑 ID 或分组资源 ID。静态 Native 使用 `place` 加物理 ID。双输出的 `place` 和 `playback` 默认使用主 ID 对应的 Ray。调用方决定使用哪条路线。服务端没有探测 Iris。组内全部实体必须一起移动，仅支持同一世界已加载区块，移动和整体变换的插值为 0 到 59 tick。部分传送失败会回收整组，避免遗留分散的部件。整体变换按模型局部空间应用统一缩放、四元数旋转和平移。插值期间客户端混合各部件目标，逻辑时钟继续走。
+
+相同资源重载保留外部句柄、实体 UUID、暂停状态、观察者设置和播放时钟。目录元数据、轨迹、动作、绑定部件或贴图不匹配时触发 `RESOURCE_CHANGED`。外部删除部件、世界或区块卸载触发 `PART_LOST`。另外还有 `REMOVED`、`OWNER_DISABLED`、`SHUTDOWN` 和 `FAILURE`。回调在主线程清理后触发，重复注册会替换监听器。命令预览仍按预览会话清理。
+
+### 纯采样接口
+
+```java
+var sampler = api.nativeSampler("manta").orElseThrow();
+var pose = new float[10];
+for (int i = 0; i < sampler.parts().size(); ++i) {
+    var part = sampler.parts().get(i);
+    sampler.sample(0, i, .25, pose);
+    // part.itemModel() is the full item key. Copy pose if the consumer retains it.
+}
+```
+
+快照可离线采样，无需创建实体或安装发包库。每个线程使用独立的结果数组，前三项是局部位移（格），接着四项为 xyzw 四元数，最后三项为 xyz 正缩放。相位范围为 0 到 1。重载后重新查询，按 `sampler.version()` 检查轨迹与部件，按 `resourceVersion()` 和 `packState` 检查玩家是否就绪。自行发包时调用方负责跟踪、权限和回收。
+
+### 预算与边界
+
+`native-motion.hysteresis` 默认 2 格，近远档按 26/22 格切换，外档在超过 50 格休眠、回到 48 格内唤醒。无观察者时每 10 tick 复查。默认额外限频关闭。将 `adaptive-error-mrad` 设为大于 0 且不超过 50 的值后，允许按整段动作的速度上界、缩放、几何半径和距离增大间隔，受 `max-interval` 限制。该参数控制额外限频的估算视角误差，无法保证网络延迟或低 TPS 下的最终像素误差。
+
+模型选项 `native_group_error` 默认为 0，即严格矩阵比较。显式设为正数时以作者像素为单位，最高 0.05，按绑定包围盒八角的最大欧氏位移核验每个探针。正交且绑定时为单位缩放的骨骼支持动态正等比或非等比缩放。仍拒绝三角网格、发光或翻页材质、独立隐藏、突变、镜像、奇异矩阵和剪切。Mesh 仍为实验后端。
 
 ## 验证范围
 
-已运行离线回归，并用独立调用方插件在 Purpur 26.3 上验证服务注册、播放、隐藏、实体回收、
-目录重载、调用方禁用和单客户端资源投递。见 [实机验证](compiler/JAVA7.md)。
-上游 Paper、Folia、CraftEngine 虚拟展示联动及多人压力仍未实测。
+[实机验证与边界](compiler/JAVA8.md) 包含 Purpur 26.3、本地单人和双客户端、实际网络测量与插值采样。上游 Paper、Folia 和 CraftEngine 实服联动仍待验证。

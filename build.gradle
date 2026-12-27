@@ -92,6 +92,7 @@ project(':modelcore-plugin') {
     processResources { from('src') { include '*.yml' } }
     jar { archiveFileName = 'ModelCore.jar' }
 }
+
 [project(':modelcore-cli'), project(':modelcore-plugin')].each { target ->
     target.jar {
         dependsOn target.configurations.runtimeClasspath

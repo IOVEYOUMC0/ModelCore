@@ -64,7 +64,7 @@ public final class Animation {
         require(keys.put(time,key)==null,"Duplicate key at "+time);
         if(declared==0) length=Math.max(length,time);
     }
-    static void blockbench(Scene scene,List<Object> clips,Map<String,Object> options,boolean mirror) {
+    static void blockbench(Scene scene,List<Object> clips,Map<String,Object> options,boolean mirror,Set<String> excludedGroups) {
         if("static".equals(options.get("animation")) && !options.containsKey("animations") && !options.containsKey("blend")) return;
         for(var row:clips) {
             var clip=obj(row);
@@ -81,6 +81,17 @@ public final class Animation {
                 var animator=obj(pair.getValue());
                 if("effects".equals(pair.getKey())) {
                     scene.warnings.add("Non-skeletal effects not encoded for "+a.name);
+                    continue;
+                }
+                // Blockbench can leave empty animator entries for explicitly hidden groups.
+                // Never resolve a hidden UUID to an unrelated visible bone with the same name.
+                if(excludedGroups.contains(pair.getKey())) {
+                    String label=str(animator,"name",pair.getKey());
+                    require("bone".equals(animator.get("type")) && rows(animator,"keyframes").isEmpty()
+                        && !flag(animator,"rotation_global",false) && !flag(animator,"quaternion_interpolation",false)
+                        && Set.of("name","type","keyframes","rotation_global","quaternion_interpolation").containsAll(animator.keySet()),
+                        "Animation targets hidden or non-exported group "+label+" in "+a.name);
+                    scene.warnings.add("Empty animator for excluded group "+label+" in "+a.name);
                     continue;
                 }
                 int bone=scene.bone(scene.bones.stream().anyMatch(b->pair.getKey().equals(b.id()))?
