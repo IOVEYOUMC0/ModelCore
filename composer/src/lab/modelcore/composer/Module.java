@@ -63,6 +63,9 @@ public final class Module {
 
     public String client() { return client; }
 
+    /** True for a validated deployment that intentionally carries no custom shader module. */
+    public boolean nativeOnly() { return "native-only".equals(info.get("profile")); }
+
     /** A vanilla file such as core/text.vsh or include/fog.glsl, null when the client has none. */
     String vanilla(String name) { return vanilla.get(name); }
 

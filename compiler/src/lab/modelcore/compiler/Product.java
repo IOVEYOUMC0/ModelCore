@@ -5,7 +5,11 @@ import java.util.*;
 import static lab.modelcore.compiler.Data.*;
 
 /** Item JSON is shared by pure vanilla packs and gallery packs. All world dimensions are in blocks. */
-public record Product(BufferedImage image,Map<String,Object> item,Map<String,Object> model,Map<String,Object> report) {
+public record Product(BufferedImage image,Map<String,Object> item,Map<String,Object> model,Map<String,Object> report,
+                      Map<String,Scene.Texture> animatedTextures) {
+    public Product(BufferedImage image,Map<String,Object> item,Map<String,Object> model,Map<String,Object> report) {
+        this(image,item,model,report,Map.of());
+    }
     static List<Object> worldBounds(double[] bounds,Map<String,Object> options) {
         var world=sub(options,"world");
         double scale=get(world,"scale",1);

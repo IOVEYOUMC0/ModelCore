@@ -1,6 +1,7 @@
 package lab.modelcore.cli;
 
 import lab.modelcore.pack.PackBuilder;
+import lab.modelcore.pack.PackTarget;
 
 import java.nio.file.Path;
 import java.time.Duration;
@@ -26,10 +27,14 @@ public final class Main {
                     ModelCore Java compiler
                       build   [--project DIR] [--output DIR] [--jobs N] [--ray-steps N]
                               [--timeout SECONDS] [--memory-mb N] [--cache DIR]
-                      native  [--project DIR] [--output ZIP]
-                      check   --output DIR
+                              [--profile mixed|native-only] [--target VERSION]
+                      native  [--project DIR] [--output ZIP] [--target VERSION]
+                      check   --output DIR [--target VERSION]
                       version
-                    """);
+                    Default and mixed target: 26.3
+                    Native-only build and standalone native export: %s
+                    Use item_display=fixed on 1.21.x and none on 26.x.
+                    """.formatted(PackTarget.releases()));
             return 0;
         }
         String command = args[0].toLowerCase(Locale.ROOT);
@@ -38,6 +43,8 @@ public final class Main {
         int jobs = PackBuilder.Options.defaults().jobs(), raySteps = 900, timeout = 600;
         long memory = 512;
         Path cache = null;
+        PackBuilder.Profile profile = PackBuilder.Profile.MIXED;
+        PackTarget target = null;
         for (int i = 1; i < args.length; i++) {
             String key = args[i];
             if (key.equals("--project")) project = Path.of(value(args, ++i));
@@ -47,6 +54,12 @@ public final class Main {
             else if (key.equals("--timeout")) timeout = Integer.parseInt(value(args, ++i));
             else if (key.equals("--memory-mb")) memory = Long.parseLong(value(args, ++i));
             else if (key.equals("--cache")) cache = Path.of(value(args, ++i));
+            else if (key.equals("--target")) target = PackTarget.parse(value(args, ++i));
+            else if (key.equals("--profile")) profile = switch (value(args, ++i).toLowerCase(Locale.ROOT)) {
+                case "mixed" -> PackBuilder.Profile.MIXED;
+                case "native-only", "native_only" -> PackBuilder.Profile.NATIVE_ONLY;
+                default -> throw new IllegalArgumentException("unknown profile " + args[i]);
+            };
             else throw new IllegalArgumentException("unknown option " + key);
         }
         if (command.equals("version")) {
@@ -55,7 +68,8 @@ public final class Main {
         }
         if (command.equals("check")) {
             if (output == null) throw new IllegalArgumentException("check requires --output");
-            PackBuilder.verify(output);
+            if (target==null) PackBuilder.verify(output);
+            else PackBuilder.verify(output,target);
             System.out.println("{\"level\":\"info\",\"ok\":true}");
             return 0;
         }
@@ -64,7 +78,11 @@ public final class Main {
         if (output == null) output = project.resolve(command.equals("native")
                 ? "ModelCore-Native.zip" : "dist");
         if(cache!=null && !cache.isAbsolute()) cache=project.resolve(cache).normalize();
-        var options = new PackBuilder.Options(jobs, raySteps, Duration.ofSeconds(timeout), Math.multiplyExact(memory,1L << 20), cache);
+        if (command.equals("native") && profile != PackBuilder.Profile.MIXED)
+            throw new IllegalArgumentException("--profile is only supported by build");
+        if (target==null) target=PackTarget.MC_26_3;
+        var options = new PackBuilder.Options(jobs, raySteps, Duration.ofSeconds(timeout),
+                Math.multiplyExact(memory,1L << 20), cache, profile, target);
         var started = System.nanoTime();
         // Interrupting the build thread reaches Budget.check in every model and sample loop.
         Thread buildThread = Thread.currentThread();
@@ -79,6 +97,7 @@ public final class Main {
             System.out.println("{\"level\":\"info\",\"ok\":true,\"models\":" + result.models().size()
                     + ",\"outfits\":" + result.outfits() + ",\"packBytes\":" + result.bytes()
                     + ",\"cacheHits\":" + result.cacheHits()
+                    + ",\"target\":\"" + target.client() + "\",\"itemDisplay\":\"" + (target.fixed()?"fixed":"none") + "\""
                     + ",\"elapsedMs\":" + result.elapsed().toMillis() + "}");
         } finally {
             try { Runtime.getRuntime().removeShutdownHook(shutdown); } catch (IllegalStateException ignored) {}

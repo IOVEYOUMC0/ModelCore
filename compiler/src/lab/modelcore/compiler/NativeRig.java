@@ -17,7 +17,61 @@ public final class NativeRig {
     private final List<List<Integer>> parts;
     private final List<Clip> clips;
     private final boolean[] moving;
-    private record Clip(double[] times,float[] poses,boolean[] changes,double speed,double spin,boolean closed) {}
+    private record Clip(double[] times,float[] poses,boolean[] changes,double speed,double spin,boolean closed,
+                        double[] turns,double[] span) {}
+
+    /** Tick distance to the next direction reversal or boundary of a hold, rounded to the
+     * closest representable tick. A long interval must never consume an entire cycle. */
+    public int sampleTicks(int clip,double phase,double period,int requested) {
+        int ticks=Math.max(1,Math.min(requested,(int)Math.floor(period*.5+1e-9)));
+        if(ticks==1) return 1;
+        double[] turns=clips.get(clip).turns;
+        if(turns.length==0) return ticks;
+        double after=phase+(.5-1e-9)/period;
+        int i=Arrays.binarySearch(turns,after);
+        if(i<0) i=-i-1;
+        double[] spans=clips.get(clip).span;
+        for(int j=i;j<i+turns.length;j++) {
+            int k=j<turns.length?j:j-turns.length;
+            double next=j<turns.length?turns[k]:1+turns[k];
+            double offset=(next-phase)*period;
+            if(offset<.5-1e-9) continue;
+            if(offset>=ticks-.5) break;
+            if(spans[k]*period<=requested+1e-9) return Math.max(1,(int)Math.floor(offset+.5+1e-9));
+        }
+        return ticks;
+    }
+    private static boolean turns(float[] keys,int a,int b,int c,int from,int to) {
+        double left=0,right=0;
+        if(from==3) for(int k=from;k<to;k++) {
+            left+=(double)keys[a+k]*keys[b+k];
+            right+=(double)keys[c+k]*keys[b+k];
+        }
+        // A smooth arc crosses many single-axis extrema. Only a reversal of the
+        // entire translation, quaternion chord or scale can hide a whole excursion.
+        double dot=0;
+        boolean entering=false,leaving=false;
+        for(int k=from;k<to;k++) {
+            double x=keys[b+k]-(left<0?-keys[a+k]:keys[a+k]);
+            double y=(right<0?-keys[c+k]:keys[c+k])-keys[b+k];
+            entering|=x!=0;
+            leaving|=y!=0;
+            dot+=x*y;
+        }
+        return dot<0 || entering!=leaving;
+    }
+    /** Exact decoded equivalence. Signed zeros and the two quaternion hemispheres
+     * must not turn a closed animation into an open one. */
+    public static boolean samePose(float[] a,int ia,float[] b,int ib,int components) {
+        require(components==7 || components==10,"Invalid Native pose size");
+        boolean direct=true,opposite=true;
+        for(int i=0;i<components;i++) {
+            float x=a[ia+i],y=b[ib+i];
+            if(i<3 || i>6) { if(x!=y) return false; }
+            else { direct&=x==y; opposite&=x==-y; }
+        }
+        return direct || opposite;
+    }
     public boolean closed(int clip) { return clips.get(clip).closed; }
     /** Movement within this clip, independent of its first pose relative to bind. */
     public boolean changes(int clip,int group) { return clips.get(clip).changes[group]; }
@@ -34,6 +88,7 @@ public final class NativeRig {
     }
     public int groups() { return parts.size(); }
     public List<Integer> cubes(int group) { return parts.get(group); }
+    /** At least one clip animates this group. A constant offset on clip change costs no steady updates. */
     public boolean moving(int group) { return moving[group]; }
     public static String path(String id,int group) { return "native_motion/"+id+"/"+group; }
 
@@ -90,7 +145,6 @@ public final class NativeRig {
                         require(Float.isFinite(v) && Math.abs(v)<=65536,"Invalid Native transform");
                         if(k>=3 && k<7) norm+=v*v;
                         if(k>=7) require(v>0,"Non-positive Native scale");
-                        if(Math.abs(v-(k>=6?1:0))>1e-7) moving[j]=true;
                     }
                     require(Math.abs(norm-1)<1e-5,"Invalid Native rotation");
                 }
@@ -118,13 +172,42 @@ public final class NativeRig {
                     }
                     double turn=Math.min(rotation,opposite);
                     changes[j]|=move>0 || turn>0 || stretch>0;
+                    moving[j]|=changes[j];
                     speed=Math.max(speed,Math.sqrt(move)/dt);
                     // Shortest-arc normalized lerp has norm >= sqrt(.5) before normalization.
                     spin=Math.max(spin,(stretch+scale*3*Math.sqrt(turn))/dt);
                 }
             }
-            boolean closed=Arrays.equals(values,0,stride,values,values.length-stride,values.length);
-            var clip=new Clip(times,values,changes,speed,spin,closed);
+            boolean closed=true;
+            for(int p=0;p<stride;p+=components)
+                closed&=samePose(values,p,values,values.length-stride+p,components);
+            // Store the shortest adjacent run for each turning point. Broad movements
+            // already receive intermediate targets. Protect short runs from being skipped.
+            var span=new double[count];
+            Arrays.fill(span,Double.POSITIVE_INFINITY);
+            for(int p=0;p<stride;p+=components) if(changes[p/components]) {
+                for(int from=0,to;from<components;from=to) {
+                    to=from==0?3:from==3?7:10;
+                    int previous=0;
+                    for(int i=1;i<count;i++) {
+                        if((i&255)==0) Budget.poll();
+                        if(i==count-1 || turns(values,(i-1)*stride+p,i*stride+p,(i+1)*stride+p,from,to)) {
+                            double run=times[i]-times[previous];
+                            span[i]=Math.min(span[i],run);
+                            span[previous]=Math.min(span[previous],run);
+                            previous=i;
+                        }
+                    }
+                }
+            }
+            var extrema=new double[count];
+            int n=0;
+            if(closed) span[0]=Math.min(span[0],span[count-1]);
+            for(int i=closed?0:1;i<count-1;i++) if(Double.isFinite(span[i])) {
+                extrema[n]=times[i];
+                span[n++]=span[i];
+            }
+            var clip=new Clip(times,values,changes,speed,spin,closed,Arrays.copyOf(extrema,n),Arrays.copyOf(span,n));
             shared.put((String)row,clip);
             clips.add(clip);
         }
@@ -159,13 +242,16 @@ public final class NativeRig {
         for(int k=3;k<7;k++) out[k]*=inv;
     }
 
-    static List<Geometry> bake(Scene scene,Map<String,Object> options,Budget budget,Map<String,Object> report) {
-        var plan=NativeMotion.plan(scene,options,NativeMotion.Policy.defaults(),budget,true);
-        require(plan.withinLimit() && !plan.groups().isEmpty(),"Native motion exceeds 64 displays");
-        var clips=Animation.select(scene,options);
+    static List<Geometry> bake(Scene source,Map<String,Object> options,Budget budget,Map<String,Object> report) {
+        var clips=Animation.select(source,options);
         require(clips.stream().anyMatch(c->c.length>0),"Native motion requires a timed clip");
-        try(var reserve=budget.reserve((8L<<20)+1024L*scene.bones.size())) {
-            var pose=new Animation.Pose(scene);
+        try(var reserve=budget.reserve((8L<<20)+1024L*source.bones.size()+NativeMotion.skeletonBytes(source))) {
+            var skeleton=NativeMotion.fold(source,clips,budget);
+            var scene=skeleton.scene();
+            var plan=NativeMotion.plan(skeleton,options,NativeMotion.Policy.defaults(),budget,true,clips);
+            require(plan.withinLimit() && !plan.groups().isEmpty(),"Native motion exceeds 64 displays");
+            var pose=new Animation.Pose(scene,skeleton.active());
+            report.put("native_sampled_bones",pose.size());
             clips.getFirst().pose(scene,0,pose);
             var geometry=new ArrayList<Geometry>();
             for(var box:scene.boxes) geometry.add(new Geometry(box,pose.matrix,12*box.bone()));
@@ -177,8 +263,9 @@ public final class NativeRig {
                 var bounds=empty();
                 String encoded=encoder.encode(clip,pose,bounds);
                 tracks.add(encoded);
-                // Include the measured interpolation allowance in conservative culling bounds.
-                for(int i=0;i<3;i++) { bounds[i]-=.05; bounds[i+3]+=.05; }
+                // Include rounded key error and continuous sweep between decoded keys.
+                double padding=.05+encoder.sweep;
+                for(int i=0;i<3;i++) { bounds[i]-=padding; bounds[i+3]+=padding; }
                 union(all,bounds);
                 int rate=clip.rate();
                 animations.add(map("name",clip.name,"mode",clip.mode,"seconds",clip.length,"rate",rate,
@@ -193,7 +280,7 @@ public final class NativeRig {
             report.put("native_samples",encoder.samples);
             report.put("native_group_error",encoder.tolerance);
             report.put("native_track_error",encoder.maxError);
-            if(encoder.tolerance>0) scene.warnings.add("Approximate Native grouping enabled, bound "+encoder.tolerance+" author pixels at probes");
+            if(encoder.tolerance>0) source.warnings.add("Approximate Native grouping enabled, bound "+encoder.tolerance+" author pixels at probes");
             return geometry;
         }
     }
@@ -205,7 +292,8 @@ public final class NativeRig {
         final double scale,tolerance;
         final double[][] boxes;
         final boolean scaled;
-        double maxError;
+        final double[] radii;
+        double maxError,sweep;
         final Budget budget;
         int remaining=LIMIT,samples;
         Encoder(Scene scene,Map<String,Object> options,NativeMotion.Plan plan,Animation.Pose bind,Budget budget) {
@@ -221,6 +309,15 @@ public final class NativeRig {
             var world=sub(options,"world");
             origin=xyz(world,"origin");
             scale=get(world,"scale",1)/16;
+            radii=new double[groups.size()];
+            for(int i=0;i<groups.size();i++) for(int bone:groups.get(i).bones()) {
+                double r2=0;
+                for(int k=0;k<3;k++) {
+                    double d=Math.max(Math.abs(boxes[bone][k]-origin[k]),Math.abs(boxes[bone][k+3]-origin[k]));
+                    r2+=d*d;
+                }
+                radii[i]=Math.max(radii[i],Math.sqrt(r2));
+            }
             inverse=new double[bind.matrix.length];
             for(var g:groups) for(int bone:g.bones()) {
                 int p=12*bone;
@@ -266,6 +363,7 @@ public final class NativeRig {
                     worst=Math.max(worst,error);
                 }
                 if(times.size()!=count) continue;
+                sweep=sweep(data,size);
                 maxError=Math.max(maxError,worst);
                 // Only remove interior constant records. Preserve both boundaries of every hold.
                 byte[] bytes=data.array();
@@ -282,10 +380,37 @@ public final class NativeRig {
             }
             throw new IllegalArgumentException("Native interpolation exceeds 0.05 author pixels: "+clip.name);
         }
+        // For p(t) = translation + R(t)*S(t)*v, the error from the endpoint chord is
+        // bounded by max |p''| / 8. Normalized quaternion lerp has angular speed at most
+        // 4*tan(angle/4), and |angular acceleration| <= speed * 4*(1-dot)/(1+dot).
+        // The same bound covers constant-speed slerp between these keys.
+        private double sweep(ByteBuffer data,int size) {
+            double pad=0;
+            for(int a=8;a+size<data.capacity();a+=size) {
+                budget.check();
+                for(int i=0,u=a;i<groups.size();i++,u+=scaled?40:28) {
+                    double dot=0,left=0,right=0,stretch=0,maxScale=1;
+                    for(int k=12;k<28;k+=4) {
+                        double x=data.getFloat(u+k),y=data.getFloat(u+k+size);
+                        dot+=x*y; left+=x*x; right+=y*y;
+                    }
+                    double cos=Math.min(1,Math.abs(dot)/Math.sqrt(left*right));
+                    if(cos==1) continue;
+                    if(scaled) for(int k=28;k<40;k+=4) {
+                        double x=data.getFloat(u+k),y=data.getFloat(u+k+size);
+                        stretch=Math.max(stretch,Math.abs(x-y));
+                        maxScale=Math.max(maxScale,Math.max(x,y));
+                    }
+                    double ratio=(1-cos)/(1+cos),omega=4*Math.sqrt(ratio);
+                    pad=Math.max(pad,radii[i]*omega*(maxScale*(omega+4*ratio)+2*stretch)/8);
+                }
+            }
+            return pad;
+        }
         private static final double[] REGULAR={.25,.5,.75},DENSE={.125,.25,.38196601125,.5,.75,.875};
         private void evaluate(Animation clip,double phase,Animation.Pose pose) {
             budget.check();
-            require((long)++samples*scene.bones.size()<=1_000_000 && (long)samples*scene.boxes.size()<=4_000_000,
+            require((long)++samples*pose.size()<=1_000_000 && (long)samples*scene.boxes.size()<=4_000_000,
                 "Native motion sampling budget exceeded");
             clip.pose(scene,phase*clip.length,pose);
         }

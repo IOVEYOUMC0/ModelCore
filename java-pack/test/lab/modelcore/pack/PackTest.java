@@ -13,7 +13,11 @@ import static lab.modelcore.compiler.Data.*;
 
 public final class PackTest {
     public static void main(String[] args) throws Exception {
-        Path work=Files.createTempDirectory(Path.of("build"),"java-pack-test-");
+        try(var workspace=new lab.modelcore.checks.TestWorkspace("java-pack-test-")) {
+            check(workspace.path());
+        }
+    }
+    private static void check(Path work) throws Exception {
         Path project=Path.of(".").toAbsolutePath().normalize();
         Path cache=work.resolve("cache");
         var options=new PackBuilder.Options(2,900,Duration.ofSeconds(90),256L<<20,cache);
@@ -27,6 +31,28 @@ public final class PackTest {
             require(Arrays.equals(Files.readAllBytes(work.resolve("cold").resolve(name)),
                     Files.readAllBytes(work.resolve("warm").resolve(name))),"cache equivalence "+name);
         try { PackBuilder.verify(work.resolve("cold")); } catch(RuntimeException error) { throw new AssertionError(error); }
+        Path missingReceipt=work.resolve("missing-receipt");
+        Files.createDirectories(missingReceipt);
+        for(String name:List.of(PackBuilder.PACK,PackBuilder.CATALOG,PackBuilder.REPORT,PackBuilder.MODULE))
+            Files.copy(work.resolve("cold").resolve(name),missingReceipt.resolve(name));
+        try { PackBuilder.verify(missingReceipt); throw new AssertionError("missing receipt accepted"); }
+        catch(Exception expected) { }
+        Path staleReceipt=work.resolve("stale-receipt");
+        Files.createDirectories(staleReceipt);
+        try(var stream=Files.list(work.resolve("cold"))) {
+            for(Path file:stream.toList()) Files.copy(file,staleReceipt.resolve(file.getFileName()),StandardCopyOption.REPLACE_EXISTING);
+        }
+        Files.writeString(staleReceipt.resolve(PackBuilder.CATALOG),"# stale\n",StandardOpenOption.APPEND);
+        try { PackBuilder.verify(staleReceipt); throw new AssertionError("stale receipt accepted"); }
+        catch(Exception expected) { }
+        Path unexpected=work.resolve("unexpected-file");
+        Files.createDirectories(unexpected);
+        try(var stream=Files.list(work.resolve("cold"))) {
+            for(Path file:stream.toList()) Files.copy(file,unexpected.resolve(file.getFileName()),StandardCopyOption.REPLACE_EXISTING);
+        }
+        Files.writeString(unexpected.resolve("debug.log"),"unexpected");
+        try { PackBuilder.verify(unexpected); throw new AssertionError("unexpected file accepted"); }
+        catch(Exception expected) { }
         try (ZipFile file=new ZipFile(work.resolve("cold").resolve(PackBuilder.PACK).toFile())) {
             require(file.getEntry("assets/modelcore/modelcore.json")!=null,"manifest");
             require(file.getEntry("assets/minecraft/shaders/core/item.vsh")!=null,"composed shader");
@@ -48,6 +74,17 @@ public final class PackTest {
         var incrementalOptions=new PackBuilder.Options(2,900,Duration.ofSeconds(90),256L<<20,
                 work.resolve("incremental-cache"));
         PackBuilder.build(incremental,work.resolve("incremental-first"),incrementalOptions,null);
+        Path incrementalPack=work.resolve("incremental-first").resolve(PackBuilder.PACK);
+        try (ZipFile file=new ZipFile(incrementalPack.toFile())) {
+            require(file.getEntry("assets/modelcore/textures/item/a.png")!=null,"dedup canonical texture");
+            var sprite=file.getEntry("assets/modelcore/textures/item/b.png");
+            require(sprite!=null && sprite.getCrc()==file.getEntry("assets/modelcore/textures/item/a.png").getCrc(),
+                    "GUI sprites must resolve directly even when item references share the canonical texture");
+            var bModel=obj(Json.parse(new String(file.getInputStream(
+                    file.getEntry("assets/modelcore/models/item/b.json")).readAllBytes(),StandardCharsets.UTF_8)));
+            require("modelcore:item/a".equals(sub(bModel,"textures").get("d")),"dedup texture reference");
+        }
+        PackBuilder.verify(work.resolve("incremental-first"));
         Files.writeString(incremental.resolve("examples/a.bbmodel"),"\n",StandardOpenOption.APPEND);
         var changed=PackBuilder.build(incremental,work.resolve("incremental-second"),incrementalOptions,null);
         require(changed.cacheHits()==1,"only the changed model must be rebuilt");

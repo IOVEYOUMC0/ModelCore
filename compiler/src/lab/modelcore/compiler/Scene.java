@@ -14,7 +14,13 @@ public final class Scene {
     record Attachment(int shift,double scale,Animation animation) {}
     final List<Attachment> attachments=new ArrayList<>();
     public final List<Locator> locators=new ArrayList<>();
-    public record Texture(BufferedImage pixels,double uScale,double vScale,int frames,double fps) {}
+    /** V5 uses a uniform-rate strip. Native uses the source frames and their original tick schedule. */
+    public record Texture(BufferedImage pixels,double uScale,double vScale,int frames,double fps,
+                          BufferedImage nativePixels,Map<String,Object> animation) {
+        public Texture(BufferedImage pixels,double uScale,double vScale,int frames,double fps) {
+            this(pixels,uScale,vScale,frames,fps,pixels,Map.of());
+        }
+    }
     public static final List<String> SIDES=List.of("east","west","up","down","south","north");
     public final List<Bone> bones = new ArrayList<>();
     public final List<Box> boxes = new ArrayList<>();

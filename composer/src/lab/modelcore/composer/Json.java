@@ -137,26 +137,36 @@ public final class Json {
         return out.append('\n').toString();
     }
 
+    /** Generated game assets do not need indentation. Never modify quoted contents. */
+    public static String compact(Object value) {
+        StringBuilder out = new StringBuilder();
+        write(value, out, "");
+        return out.toString();
+    }
+
     private static void write(Object value, StringBuilder out, String line) {
+        boolean pretty = !line.isEmpty();
         switch (value) {
             case null -> out.append("null");
             case Map<?, ?> map -> {
                 if (map.isEmpty()) { out.append("{}"); return; }
+                String indent = pretty ? line + "  " : "";
                 String mark = "{";
                 for (var entry : map.entrySet()) {
-                    quote(entry.getKey().toString(), out.append(mark).append(line).append("  "));
-                    write(entry.getValue(), out.append(": "), line + "  ");
+                    quote(entry.getKey().toString(), out.append(mark).append(indent));
+                    write(entry.getValue(), out.append(pretty ? ": " : ":"), indent);
                     mark = ",";
                 }
                 out.append(line).append('}');
             }
             case List<?> list -> {
-                boolean flat = list.stream().noneMatch(v -> v instanceof Map || v instanceof List);
+                boolean flat = pretty && list.stream().noneMatch(v -> v instanceof Map || v instanceof List);
+                String indent = pretty ? line + "  " : "";
                 out.append('[');
                 for (int i = 0; i < list.size(); ++i) {
                     if (i > 0) out.append(flat ? ", " : ",");
-                    if (!flat) out.append(line).append("  ");
-                    write(list.get(i), out, line + "  ");
+                    if (!flat) out.append(indent);
+                    write(list.get(i), out, indent);
                 }
                 out.append(flat ? "" : line).append(']');
             }
@@ -168,7 +178,8 @@ public final class Json {
 
     private static void quote(String text, StringBuilder out) {
         out.append('"');
-        for (char c : text.toCharArray()) {
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
             if (c == '"' || c == '\\') out.append('\\').append(c);
             else if (c == '\n') out.append("\\n");
             else if (c < ' ') out.append(String.format("\\u%04x", (int) c));

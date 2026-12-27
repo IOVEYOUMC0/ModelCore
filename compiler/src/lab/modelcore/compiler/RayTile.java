@@ -23,7 +23,13 @@ public final class RayTile {
         this.scene=scene; this.options=options;
         backend=str(options,"backend","ray");
         require(List.of("ray","mesh","native").contains(backend),"Unknown backend "+backend);
-        if(backend.equals("native")) NativeModel.validate(scene,options);
+        if(backend.equals("ray")) require(scene.textures.stream().noneMatch(t->!t.animation().isEmpty() && t.fps()==0),
+            "Load animated sprites with Ray options before compiling a Ray tile");
+        if(backend.equals("native")) {
+            NativeModel.validate(scene,options);
+            require(scene.textures.stream().noneMatch(t->!t.animation().isEmpty()),
+                "Native animated sprites require NativeModel.compile");
+        }
         lighting=List.of("directional","ambient","emissive").indexOf(str(options,"lighting","directional").replace("flat","directional"));
         require(lighting>=0,"Invalid lighting");
         if(backend.equals("mesh")) require(!flag(sub(options,"world"),"stretch",false),"Mesh cannot stretch");
@@ -228,11 +234,12 @@ public final class RayTile {
             if(w<art.width) continue;
             int rows=(tape.size+w-1)/w;
             int raster=backend.equals("mesh")?6*((faceCount*4+w-1)/w):0;
-            int h=3+rows+raster+art.height;
+            int h=3+rows+raster+art.heightAt(w,false);
             if(h>limit || (long)w*h>=score) continue;
             score=(long)w*h; width=w; height=h; artY=2+rows+raster; meshStart=2+rows;
         }
         require(width>0,"No tile layout within max_size "+limit);
+        art.heightAt(width,true);
         motion.budget.check(score*20);
     }
     private static int colour(Object value) {
@@ -282,7 +289,7 @@ public final class RayTile {
         for(int i=0;i<art.w.length;i++) if(art.book[i]>0) {
             int b=art.book[i]-1;
             var t=scene.textures.get(i);
-            head[26+b]=rgb(t.frames(),1,Math.clamp(round(t.fps()*4),1,255));
+            head[26+b]=rgb(t.frames(),art.columns(i),Math.clamp(round(t.fps()*4),1,255));
             head[44+b]=rgb(art.w[i]&255,art.h[i]&255,(art.w[i]>>8)|(art.h[i]>>8)<<4);
             head[48+b]=round(t.fps()*1000);
         }
@@ -345,7 +352,8 @@ public final class RayTile {
             }
             double fit=24/extent(bounds);
             List<Object> elements=proxy(image,fit);
-            if(backend.equals("native")) elements=NativeModel.elements(geometry,art,motion.centre,fit,width,height,artY);
+            if(backend.equals("native")) elements=NativeModel.elements(geometry,art,motion.centre,fit,width,height,artY,
+                flag(options,"native_double_sided_planes",false));
             if(backend.equals("mesh")) elements=Mesh.write(geometry,art,image,meshStart,lighting,motion.centre,fit);
             if(motion.worst>motion.tolerance) scene.warnings.add("Measured pose error exceeds tolerance");
             var caps=map("world",true,"gui",backend.equals("ray"),"animated",backend.equals("ray"),

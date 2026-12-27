@@ -8,10 +8,21 @@ import static lab.modelcore.compiler.Data.*;
 public final class CompilerTest {
     public static void main(String[] args) throws Exception {
         var budget=new Budget(Duration.ofSeconds(90),256L<<20);
-        var inputs=new Inputs(Path.of("."),budget);
+        try(var workspace=new lab.modelcore.checks.TestWorkspace("java-bedrock-");
+            var inputs=new Inputs(Path.of("."),budget);
+            var bedrockInput=new Inputs(workspace.path(),budget)) {
+            check(inputs,workspace.path(),bedrockInput,budget);
+        }
+    }
+    private static void check(Inputs inputs,Path bedrock,Inputs bedrockInput,Budget budget) throws Exception {
         var options=map("animation","static","backend","native");
         Scene scene=new ModelReader(inputs,inputs.local(inputs.root,"examples/lantern.bbmodel"),options).load();
         var nativeModel=NativeModel.compile("lantern",scene,options,budget);
+        var wrapped=map("model",nativeModel.model(),"note","带 空格\n\"a b\"","coordinates",List.of(-0.0,1.0e-12,3));
+        String compact=compactJson(wrapped);
+        require(compact.length()<json(wrapped).length() && !compact.contains("\n")
+            && lab.modelcore.composer.Json.parse(compact).equals(lab.modelcore.composer.Json.parse(json(wrapped))),
+            "Compact model JSON changed values");
         require(scene.boxes.size()==38 && rows(nativeModel.model(),"elements").size()==38,"Lost Native cubes");
         require(!json(nativeModel.model()).contains("tintindex"),"Unexpected shader dependency");
         for(String backend:List.of("mesh","native","ray")) {
@@ -26,7 +37,6 @@ public final class CompilerTest {
             System.out.println(file+" "+result.report().get("pose")+" "+result.report().get("instances"));
             require(get(sub(result.report(),"pose"),"max_error",100)<.05,"Pose tolerance");
         }
-        Path bedrock=Files.createTempDirectory(Path.of("build"),"java-bedrock-");
         var pixels=new java.awt.image.BufferedImage(16,16,java.awt.image.BufferedImage.TYPE_INT_ARGB);
         javax.imageio.ImageIO.write(pixels,"png",bedrock.resolve("pet.png").toFile());
         Files.writeString(bedrock.resolve("pet.geo.json"),
@@ -39,7 +49,6 @@ public final class CompilerTest {
                 "{\"animations\":{\"animation.pet.idle\":{\"loop\":\"hold_on_last_frame\","
                         +"\"bones\":{\"tail\":{\"rotation\":{\"0\":[0,0,0],\"1\":[90,0,0]}}}}}}",
                 java.nio.charset.StandardCharsets.UTF_8);
-        var bedrockInput=new Inputs(bedrock,budget);
         var pet=new ModelReader(bedrockInput,bedrockInput.local(bedrock,"pet.geo.json"),map()).load();
         require(pet.boxes.size()==1 && pet.bones.size()==2 && pet.bones.getFirst().name().equals("body"),
                 "Bedrock hierarchy");

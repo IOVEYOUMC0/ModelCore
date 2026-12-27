@@ -6,12 +6,15 @@ import static lab.modelcore.compiler.Molang.Expr;
 
 public final class Animation {
     private record Key(double time,Expr[] pre,Expr[] post,String mode,Easing easing,double[][] handles) {}
-    private final Set<Integer> global=new HashSet<>(),smooth=new HashSet<>();
+    private static final Comparator<Key> KEY_TIME=Comparator.comparingDouble(Key::time);
+    private static final String[] AXIS={"x","y","z"};
+    private final BitSet global=new BitSet(),smooth=new BitSet(),driven=new BitSet(),scales=new BitSet();
+    private final Map<Integer,Integer> mounts=new HashMap<>();
     private int keyCount;
     private boolean dynamic;
     private final double declared;
     private record Channel(int bone,int offset) {}
-    private final Map<Channel,NavigableMap<Double,Key>> tracks=new LinkedHashMap<>();
+    private final Map<Channel,List<Key>> tracks=new LinkedHashMap<>();
     public final String name;
     public double length;
     public final String mode;
@@ -28,7 +31,8 @@ public final class Animation {
         require(!(v instanceof List) || list(v).size()==3,"Animation value needs one or three coordinates");
         Expr[] a=new Expr[3];
         for(int i=0;i<3;i++) {
-            Object x=v instanceof List?list(v).get(i):v instanceof Map?obj(v).getOrDefault("xyz".substring(i,i+1),offset==6?1:0):v;
+            Object x=v instanceof List?list(v).get(i):v instanceof Map?obj(v).getOrDefault(AXIS[i],offset==6?1:0):v;
+            if(!dynamic && x instanceof String source) dynamic=source.toLowerCase(Locale.ROOT).contains("time");
             Expr e=Molang.compile(x,params,variables);
             a[i]=mirror && (offset==0 && i!=2 || offset==3 && i==0) ? (t,life)->-e.at(t,life) : e;
         }
@@ -57,15 +61,54 @@ public final class Animation {
                 if(mirror && at<=3) { values[0]*=-1; if(at==0) values[1]*=-1; }
             }
         }
-        dynamic|=pre.toString().toLowerCase(Locale.ROOT).contains("time")
-            || post.toString().toLowerCase(Locale.ROOT).contains("time");
         Key key=new Key(time,start,Objects.equals(pre,post)?start:point(post,at,mirror,params),interpolation,Easing.read(raw),handles);
-        var keys=tracks.computeIfAbsent(new Channel(bone,at),k->new TreeMap<>());
-        require(keys.put(time,key)==null,"Duplicate key at "+time);
+        tracks.computeIfAbsent(new Channel(bone,at),k->new ArrayList<>(2)).add(key);
+        // An explicit scalar 1 still participates in override layers, but cannot
+        // introduce shear unless another key or layer already varies the scale.
+        if(at==6 && !(pre instanceof Number n && n.doubleValue()==1 && Objects.equals(pre,post)
+                && handles==null)) scales.set(bone);
+        driven.set(bone);
         if(declared==0) length=Math.max(length,time);
     }
+    /** Keep authored evaluation order while parsing Molang, then sort once for random-access sampling. */
+    private void finishTracks() {
+        for(var keys:tracks.values()) {
+            if(keys.size()<2) continue;
+            Budget.poll();
+            keys.sort(KEY_TIME);
+            for(int i=1;i<keys.size();i++)
+                if(keys.get(i-1).time==keys.get(i).time)
+                    throw new IllegalArgumentException("Duplicate key at "+keys.get(i).time);
+        }
+    }
+    /** One lookup table per import, never retained across scene edits or attachment mounts. */
+    private static final class Bindings {
+        final Map<String,Integer> ids=new HashMap<>(),names=new HashMap<>();
+        Bindings(Scene scene) {
+            for(int i=0;i<scene.bones.size();i++) {
+                Budget.poll();
+                var bone=scene.bones.get(i);
+                if(ids.putIfAbsent(bone.id(),i)!=null) throw new IllegalArgumentException("Duplicate bone ID "+bone.id());
+                names.merge(bone.name(),i,(a,b)->-1);
+            }
+        }
+        int named(String name) {
+            int bone=names.getOrDefault(name,-1);
+            if(bone<0) throw new IllegalArgumentException("Unknown or ambiguous bone "+name);
+            return bone;
+        }
+        int resolve(String key) {
+            Integer id=ids.get(key);
+            return id==null?named(key):id;
+        }
+    }
     static void blockbench(Scene scene,List<Object> clips,Map<String,Object> options,boolean mirror,Set<String> excludedGroups) {
+        blockbench(scene,clips,options,mirror,excludedGroups,Set.of());
+    }
+    static void blockbench(Scene scene,List<Object> clips,Map<String,Object> options,boolean mirror,Set<String> excludedGroups,Set<String> elements) {
         if("static".equals(options.get("animation")) && !options.containsKey("animations") && !options.containsKey("blend")) return;
+        if(clips.isEmpty()) return;
+        var bindings=new Bindings(scene);
         for(var row:clips) {
             var clip=obj(row);
             for(String property:List.of("anim_time_update","blend_weight","start_delay","loop_delay"))
@@ -78,6 +121,7 @@ public final class Animation {
             String mode=str(clip,"loop","once");
             var a=new Animation(str(clip,"name",""),get(clip,"length",0),mode);
             for(var pair:sub(clip,"animators").entrySet()) {
+                Budget.poll();
                 var animator=obj(pair.getValue());
                 if("effects".equals(pair.getKey())) {
                     scene.warnings.add("Non-skeletal effects not encoded for "+a.name);
@@ -94,10 +138,17 @@ public final class Animation {
                     scene.warnings.add("Empty animator for excluded group "+label+" in "+a.name);
                     continue;
                 }
-                int bone=scene.bone(scene.bones.stream().anyMatch(b->pair.getKey().equals(b.id()))?
-                    pair.getKey():str(animator,"name",pair.getKey()));
-                if(flag(animator,"rotation_global",false)) a.global.add(bone);
-                if(flag(animator,"quaternion_interpolation",false)) a.smooth.add(bone);
+                String id=pair.getKey();
+                Integer bone=bindings.ids.get(id);
+                if(bone==null) {
+                    if(elements.contains(id))
+                        throw new IllegalArgumentException("Animation targets non-bone element "+id+" in "+a.name);
+                    String label=str(animator,"name",id);
+                    bone=bindings.named(label);
+                    if(!id.equals(label)) scene.warnings.add("Animator "+id+" in "+a.name+" bound by unique name "+label);
+                }
+                if(flag(animator,"rotation_global",false)) a.global.set(bone);
+                if(flag(animator,"quaternion_interpolation",false)) a.smooth.set(bone);
                 for(var raw:rows(animator,"keyframes")) {
                     var frame=obj(raw); var points=rows(frame,"data_points");
                     require(!points.isEmpty() && points.size()<=2,"Missing key values");
@@ -109,12 +160,14 @@ public final class Animation {
                 a.length=2;
                 scene.warnings.add("Assuming 2 second expression period for "+a.name);
             }
+            a.finishTracks();
             require(scene.clips.size()<256,"Animation clip limit");
             require(scene.clips.put(a.name,a)==null,"Duplicate clip "+a.name);
         }
     }
     static void gecko(Scene scene,Map<String,Object> doc,Map<String,Object> options) {
         require(!sub(doc,"animations").isEmpty(),"Animation sidecar is missing animations");
+        var bindings=new Bindings(scene);
         sub(doc,"animations").forEach((name,raw)->{
             var clip=obj(raw);
             String loop=str(clip,"loop","false");
@@ -126,7 +179,7 @@ public final class Animation {
                 if(clip.containsKey(effect)) scene.warnings.add("Non-skeletal "+effect+" not encoded for "+name);
             var a=new Animation(name,get(clip,"animation_length",0),Set.of("true","loop").contains(loop)?"loop":Set.of("hold","hold_on_last_frame").contains(loop)?"hold":"once");
             sub(clip,"bones").forEach((boneName,channels)->{
-                int bone=scene.bone(boneName);
+                int bone=bindings.resolve(boneName);
                 obj(channels).forEach((channel,data)->{
                     Map<String,Object> rows=data instanceof Map && Collections.disjoint(obj(data).keySet(),List.of("vector","pre","post"))
                         ? obj(data):map("0",data);
@@ -144,19 +197,26 @@ public final class Animation {
                 a.length=2;
                 scene.warnings.add("Assuming 2 second expression period for "+a.name);
             }
+            a.finishTracks();
             require(scene.clips.size()<256,"Animation clip limit");
             require(scene.clips.put(name,a)==null,"Duplicate animation "+name);
         });
     }
     static void visibility(Scene scene,Map<String,Object> options) {
+        if(!options.containsKey("visibility")) return;
+        var bindings=new Bindings(scene);
         sub(options,"visibility").forEach((clip,bones)->{
             Animation a=scene.clips.get(clip);
             require(a!=null,"Unknown visibility clip "+clip);
-            obj(bones).forEach((name,times)->obj(times).forEach((t,shown)->{
-                require(num(t)<=a.length,"Visibility outside clip");
-                int x=(boolean)shown?1:0;
-                a.key(scene.bone(name),"visible",num(t),x,x,"step",false,Map.of());
-            }));
+            obj(bones).forEach((name,times)->{
+                int bone=bindings.resolve(name);
+                obj(times).forEach((t,shown)->{
+                    require(num(t)<=a.length,"Visibility outside clip");
+                    int x=(boolean)shown?1:0;
+                    a.key(bone,"visible",num(t),x,x,"step",false,Map.of());
+                });
+            });
+            a.finishTracks();
         });
     }
     static void courier(Scene scene) {
@@ -189,7 +249,18 @@ public final class Animation {
         require(l.clip!=null && l.speed>=.01 && l.speed<=16 && l.offset>=0 && Math.abs(l.weight)<=10,
             "Invalid animation layer");
         layers.add(l);
-        for(int bone:l.clip.global) global.add(bone+l.shift);
+        if(l.shift==0) {
+            driven.or(l.clip.driven);
+            global.or(l.clip.global);
+        } else {
+            for(int i=l.clip.driven.nextSetBit(0);i>=0;i=l.clip.driven.nextSetBit(i+1)) driven.set(i+l.shift);
+            // ModelReader inserts the mount immediately before this child's first bone.
+            // Shifts accumulate when a previously mounted child is itself attached.
+            for(int i=l.clip.global.nextSetBit(0);i>=0;i=l.clip.global.nextSetBit(i+1)) {
+                global.set(i+l.shift);
+                mounts.put(i+l.shift,l.shift-1);
+            }
+        }
         length=Math.max(length,l.clip.length/l.speed);
     }
     public static List<Animation> select(Scene scene,Map<String,Object> options) {
@@ -241,7 +312,6 @@ public final class Animation {
             }
             double parentPeriod=clip.length;
             for(var child:scene.attachments) for(var l:child.animation().layers) {
-                require(l.clip.global.isEmpty(),"Global rotation relative to an attachment mount is unsupported");
                 clip.layer(new Layer(l.clip,l.shift+child.shift(),l.gain*child.scale(),l.weight,l.override,
                     l.speed,l.offset,l.loop));
             }
@@ -257,11 +327,11 @@ public final class Animation {
         return out;
     }
     boolean moves(int bone) {
-        if(!layers.isEmpty()) {
-            for(var l:layers) if(l.clip.moves(bone-l.shift)) return true;
-            return false;
-        }
-        return global.contains(bone) || tracks.keySet().stream().anyMatch(c->c.bone==bone);
+        return bone>=0 && (global.get(bone) || driven.get(bone));
+    }
+    void scaleBones(BitSet output,int shift) {
+        for(int i=scales.nextSetBit(0);i>=0;i=scales.nextSetBit(i+1)) output.set(i+shift);
+        for(var layer:layers) layer.clip.scaleBones(output,shift+layer.shift);
     }
     /**
      * Linear/step tracks are already represented by their authored knots and left limits.
@@ -270,7 +340,7 @@ public final class Animation {
     boolean needsDenseProbes() {
         if(dynamic || layers.size()>1 || !smooth.isEmpty()) return true;
         if(layers.size()==1) return layers.getFirst().clip.needsDenseProbes();
-        for(var track:tracks.values()) for(var key:track.values())
+        for(var track:tracks.values()) for(var key:track)
             if(key.handles!=null || key.easing!=null || key.mode.equals("catmullrom"))
                 return true;
         return false;
@@ -312,7 +382,7 @@ public final class Animation {
         var jumps=new TreeSet<Double>();
         for(var track:tracks.values()) {
             Key prev=null;
-            for(Key key:track.values()) {
+            for(Key key:track) {
                 Budget.poll();
                 if(key.time>0 && key.time<=length && (key.pre!=key.post || prev!=null && prev.mode.equals("step")))
                     jumps.add(key.time);
@@ -330,11 +400,11 @@ public final class Animation {
         if(!layers.isEmpty()) return unroll(false);
         var result=new TreeSet<Double>();
         for(var keys:tracks.values()) {
-            result.addAll(keys.keySet());
-            if(dynamic) continue;
             Key a=null;
-            for(var b:keys.values()) {
+            for(var b:keys) {
                 Budget.poll();
+                result.add(b.time);
+                if(dynamic) continue;
                 if(a!=null && (a.handles!=null || b.handles!=null) && !a.mode.equals("step")
                         && !a.mode.equals("catmullrom") && !b.mode.equals("catmullrom") && b.easing==null) {
                     // Solve dy/du=0, then map each root through the time handles x(u).
@@ -377,11 +447,20 @@ public final class Animation {
         }
         return result.stream().mapToDouble(Double::doubleValue).toArray();
     }
-    private double sample(NavigableMap<Double,Key> track,double t,int i) {
-        var right=track.higherEntry(t);
-        return sample(track,track.floorEntry(t).getValue(),right==null?null:right.getValue(),t,t,i);
+    /** First key strictly after t. An exact match uses its post value, including at a step. */
+    private static int upperBound(List<Key> track,double t) {
+        int lo=0,hi=track.size();
+        while(lo<hi) {
+            int mid=(lo+hi)>>>1;
+            if(track.get(mid).time<=t) lo=mid+1; else hi=mid;
+        }
+        return lo;
     }
-    private double sample(NavigableMap<Double,Key> track,Key a,Key b,double t,double life,int i) {
+    private double sample(List<Key> track,double t,int i) {
+        int right=upperBound(track,t);
+        return sample(track,right,track.get(right-1),right==track.size()?null:track.get(right),t,t,i);
+    }
+    private double sample(List<Key> track,int right,Key a,Key b,double t,double life,int i) {
         if(a==null) return b.pre[i].at(t,life);
         double u=a.post[i].at(t,life);
         if(b==null) return u;
@@ -402,39 +481,46 @@ public final class Animation {
             return y*y*y*u+3*y*y*x*(u+(a.handles==null?0:a.handles[3][i]))
                 +3*y*x*x*(v+(b.handles==null?0:b.handles[1][i]))+x*x*x*v;
         }
-        var prev=track.lowerEntry(a.time); var next=track.higherEntry(b.time);
+        int prev=right-2,next=right+1;
         if(mode.equals("loop") && track.size()>=3) {
-            if(prev==null) prev=track.lowerEntry(track.lastKey());
-            if(next==null) next=track.higherEntry(track.firstKey());
+            if(prev<0) prev=track.size()-2;
+            if(next>=track.size()) next=1;
         }
-        double p=prev==null || a.pre!=a.post?u:prev.getValue().post[i].at(t,life);
-        double q=next==null || b.pre!=b.post?v:next.getValue().pre[i].at(t,life);
+        double p=prev<0 || a.pre!=a.post?u:track.get(prev).post[i].at(t,life);
+        double q=next>=track.size() || b.pre!=b.post?v:track.get(next).pre[i].at(t,life);
         return u+.5*f*(v-p+f*(2*p-5*u+4*v-q+f*(3*(u-v)+q-p)));
     }
     public static final class Pose {
         public final double[] matrix;
         public final boolean[] shown;
+        private final int[] active;
         private final double[] state,local=new double[12],tmp=new double[3];
         private final double[] quatA=new double[4],quatB=new double[4],spin=new double[12];
         private final double[] orient=new double[12],frame=new double[9],zero=new double[3];
-        public Pose(Scene scene) {
+        public Pose(Scene scene) { this(scene,null); }
+        Pose(Scene scene,int[] active) {
+            this.active=active;
             int n=scene.bones.size(); matrix=new double[n*12]; shown=new boolean[n]; state=new double[10*n];
         }
+        int size() { return active==null?shown.length:active.length; }
     }
     public void pose(Scene scene,double t,Pose out) {
         var state=out.state;
-        for(int i=0;i<scene.bones.size();i++) {
+        int n=out.size();
+        for(int j=0;j<n;j++) {
+            int i=out.active==null?j:out.active[j];
             System.arraycopy(scene.bones.get(i).rotation(),0,state,i*10,3);
             Arrays.fill(state,i*10+3,i*10+6,0);
             Arrays.fill(state,i*10+6,i*10+10,1);
         }
         for(var layer:layers) layer.clip.apply(scene,layer.local(t,length),t*layer.speed+layer.offset,out,layer);
         if(layers.isEmpty() && !tracks.isEmpty()) apply(scene,t,t,out,new Layer(this,0,1,1,false,1,0,false));
-        for(int i=0;i<scene.bones.size();i++) {
+        for(int j=0;j<n;j++) {
+            int i=out.active==null?j:out.active[j];
             var b=scene.bones.get(i);
             Affine.set(out.local,0,b.pivot(),state,10*i,state);
-            if(b.parent()>=0 && global.contains(i))
-                Affine.global(out.matrix,12*b.parent(),out.local,b.pivot(),state,10*i,out.frame);
+            if(b.parent()>=0 && global.get(i))
+                Affine.global(out.matrix,12*b.parent(),12*mounts.getOrDefault(i,-1),out.local,b.pivot(),state,10*i,out.frame);
             if(b.parent()<0) System.arraycopy(out.local,0,out.matrix,12*i,12);
             else Affine.compose(out.matrix,b.parent()*12,out.local,0,out.matrix,i*12);
             out.shown[i]=state[10*i+9]>.5 && (b.parent()<0 || out.shown[b.parent()]);
@@ -447,20 +533,20 @@ public final class Animation {
             int bone=c.bone+layer.shift;
             double[] rotation=scene.bones.get(bone).rotation();
             var keys=track.getValue();
-            var left=keys.floorEntry(t); var right=keys.higherEntry(t);
-            Key a=left==null?null:left.getValue();
-            Key b=right==null?null:right.getValue();
-            boolean spherical=c.offset==0 && smooth.contains(c.bone);
+            int right=upperBound(keys,t);
+            Key a=right==0?null:keys.get(right-1);
+            Key b=right==keys.size()?null:keys.get(right);
+            boolean spherical=c.offset==0 && smooth.get(c.bone);
             if(spherical) {
                 if(a==null) a=b;
                 if(b==null) b=a;
-                double f=left==null || a==b || a.mode.equals("step")?0:(t-a.time)/(b.time-a.time);
-                Affine.slerp(rotation,left==null?a.pre:a.post,b.pre,t,life,f,out.tmp,0,
+                double f=right==0 || a==b || a.mode.equals("step")?0:(t-a.time)/(b.time-a.time);
+                Affine.slerp(rotation,right==0?a.pre:a.post,b.pre,t,life,f,out.tmp,0,
                     out.quatA,out.quatB,out.spin,out.local,out.orient,out.zero);
             }
             for(int j=0;j<(c.offset==9?1:3);j++) {
                 int k=bone*10+c.offset+j;
-                double value=spherical?out.tmp[j]-rotation[j]:sample(keys,a,b,t,life,j);
+                double value=spherical?out.tmp[j]-rotation[j]:sample(keys,right,a,b,t,life,j);
                 if(c.offset==3) value*=layer.gain;
                 require(Double.isFinite(value),"Non-finite animation");
                 if(c.offset==9) {

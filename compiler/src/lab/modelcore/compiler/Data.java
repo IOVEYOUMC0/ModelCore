@@ -49,6 +49,7 @@ public final class Data {
     }
     public static int round(double v) { return (int)Math.rint(v); }
     public static String json(Object o) { return Json.write(stable(o)); }
+    public static String compactJson(Object o) { return Json.compact(stable(o)); }
     private static Object stable(Object o) {
         if (o instanceof Map<?,?> m) {
             var copy=new TreeMap<String,Object>();

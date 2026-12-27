@@ -24,6 +24,52 @@ class NativeMotionTest {
     private static Map<String,Object> path(double offset) {
         return map("position",map("0",List.of(offset,0,0),"1",List.of(offset+2,0,0)));
     }
+    @Test void rigidLeavesKeepAllCornersAndEverySelectedClip() {
+        var s=new Scene();
+        var identity=Affine.rotation(new double[3],new double[3]);
+        for(int i=0;i<1700;i++) {
+            String name="b"+i;
+            s.bones.add(new Scene.Bone(name,name,i==0?-1:i<3?i-1:2,
+                new double[]{1,2,-1},new double[]{i%15,12,6}));
+            if(i>=2) s.boxes.add(new Scene.Box(i,new double[]{2,1,i%7},new double[]{1,.2,2},
+                identity,new Scene.Face[6],false));
+        }
+        Animation.gecko(s,map("animations",map(
+            "turn",map("animation_length",.5,"bones",map("b0",map("scale",1,"rotation",
+                map("0",List.of(0,-30,0),"0.5",List.of(0,30,0))))),
+            "lift",map("animation_length",1,"bones",map("b3",path(0))))),map());
+        var options=map("animation","turn","animations","all");
+        var clips=Animation.select(s,options);
+        var folded=NativeMotion.fold(s,clips,budget);
+        assertArrayEquals(new int[]{0,1,2,3},folded.active());
+        assertEquals(1698,folded.scene().boxes.size());
+        var full=new Animation.Pose(s);
+        var reduced=new Animation.Pose(folded.scene(),folded.active());
+        for(var clip:clips) for(double t:new double[]{0,.317,clip.length}) {
+            clip.pose(s,t,full);
+            clip.pose(folded.scene(),t,reduced);
+            for(int i=0;i<s.boxes.size();i++) {
+                var a=s.boxes.get(i);
+                var b=folded.scene().boxes.get(i);
+                assertEquals(i+2,a.bone());
+                assertSame(a.faces(),b.faces());
+                var before=new Geometry(a,full.matrix,a.bone()*12);
+                var after=new Geometry(b,reduced.matrix,b.bone()*12);
+                for(int j=0;j<3;j++) for(int k=0;k<8;k++)
+                    assertEquals(before.corner(j,k),after.corner(j,k),1e-11);
+            }
+        }
+        var plan=NativeMotion.plan(s,options,policy,budget);
+        assertEquals(2,plan.groups().size());
+        assertEquals(s.boxes.size(),plan.groups().stream().mapToInt(g->g.cubes().size()).sum());
+        assertEquals(1698,plan.groups().stream().flatMap(g->g.bones().stream()).distinct().count());
+        assertEquals(0,budget.reserved());
+        Animation.gecko(s,map("animations",map("stretch",map("animation_length",1,
+            "bones",map("b0",map("scale",List.of(1,2,1)))))),map());
+        var scaled=map("animation","stretch");
+        assertNull(NativeMotion.fold(s,Animation.select(s,scaled),budget).active());
+        assertThrows(IllegalArgumentException.class,()->NativeMotion.plan(s,scaled,policy,budget));
+    }
     @Test void relativeMotionAcrossClipsAndLod() {
         var scene=scene();
         Animation.gecko(scene,map("animations",map(
@@ -103,6 +149,40 @@ class NativeMotionTest {
         assertTrue(NativeMotion.matches(a,0,b,0,new double[]{-1,-1,-1,1,1,1},.001));
         assertFalse(NativeMotion.matches(a,0,b,0,new double[]{-1,-1,-1,100,1,1},.001));
         assertEquals(0,budget.reserved());
+    }
+
+    @Test void rotationSweepEnclosesInteriorArc() {
+        var s=scene();
+        s.boxes.set(0,new Scene.Box(0,new double[]{0,32,0},new double[]{.5,.5,.5},
+            Affine.rotation(new double[3],new double[3]),new Scene.Face[6],false));
+        var keys=map("0",List.of(0,0,-15),".05",List.of(0,0,45));
+        Animation.gecko(s,map("animations",map("swing",map("animation_length",.1,
+            "bones",map("b0",map("rotation",keys))))),map());
+        var report=map();
+        NativeRig.bake(s,map(),budget,report);
+        var limits=rows(report,"motion_bounds");
+        var min=vec(limits.getFirst(),3);
+        var max=vec(limits.getLast(),3);
+        var rig=NativeRig.read(report);
+        float[] value=new float[10];
+        for(int i=0;i<=1000;i++) {
+            rig.pose(0,0,i/1000.,value);
+            double angle=2*Math.atan2(value[5],value[6]);
+            for(int j=0;j<4;j++) {
+                double x=((j&1)-.5)/16,y=(32+(j>>1)-.5)/16;
+                // Account for the bind pose and Gecko rotation convention.
+                double a=angle+Math.copySign(Math.toRadians(15),-rotationSign(rig));
+                double px=x*Math.cos(a)-y*Math.sin(a)+value[0],py=x*Math.sin(a)+y*Math.cos(a)+value[1];
+                assertTrue(px>=min[0] && px<=max[0] && py>=min[1] && py<=max[1]);
+            }
+        }
+        assertTrue(max[1]>=32.5/16);
+    }
+
+    private static double rotationSign(NativeRig rig) {
+        float[] q=new float[10];
+        rig.pose(0,0,.5,q);
+        return q[5];
     }
 
     @Test void proceduralAliasingAndClipChanges() {

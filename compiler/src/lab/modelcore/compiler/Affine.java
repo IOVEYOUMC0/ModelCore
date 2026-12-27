@@ -39,7 +39,8 @@ public final class Affine {
         else { x=Math.atan2(r[9],r[10]); z=Math.atan2(r[4],r[0]); }
         return new double[]{Math.toDegrees(x),Math.toDegrees(y),Math.toDegrees(z)};
     }
-    static void global(double[] world,int p,double[] m,double[] pivot,double[] state,int offset,double[] frame) {
+    /** Orthonormal axes stored consecutively, without translation, scale or shear. */
+    private static void axes(double[] world,int p,double[] frame) {
         double dot=0;
         for(int j=0;j<2;j++) {
             double norm=0;
@@ -55,6 +56,18 @@ public final class Affine {
             int a=(i+1)%3,b=(i+2)%3;
             frame[6+i]=frame[a]*frame[3+b]-frame[b]*frame[3+a];
         }
+    }
+    static void global(double[] world,int p,int mount,double[] m,double[] pivot,double[] state,int offset,double[] frame) {
+        // A child's global orientation is expressed in the axes of its own mount.
+        // Its pivot, translation and inherited scaling stay in the normal parent chain.
+        if(mount>=0) {
+            axes(world,mount,frame);
+            for(int c=0;c<3;c++) {
+                double x=m[c],y=m[4+c],z=m[8+c];
+                for(int r=0;r<3;r++) m[4*r+c]=frame[r]*x+frame[3+r]*y+frame[6+r]*z;
+            }
+        }
+        axes(world,p,frame);
         for(int c=0;c<3;c++) {
             double x=m[c],y=m[4+c],z=m[8+c];
             for(int r=0;r<3;r++) m[4*r+c]=frame[3*r]*x+frame[3*r+1]*y+frame[3*r+2]*z;

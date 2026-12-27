@@ -53,7 +53,10 @@ public final class ModelReader {
                 "blend","molang","texture","geometry","attach").containsAll(cfg.keySet()),"Unsupported attachment option");
             var source=inputs.local(file.getParent(),str(cfg,"file",""));
             require(source.toString().endsWith(".bbmodel") || source.toString().endsWith(".geo.json"),"Attachment type");
-            var child=new ModelReader(inputs,source,cfg).load(depth+1);
+            var childOptions=new LinkedHashMap<>(cfg);
+            for(String key:List.of("backend","native_variant","bake_texture_interpolation","texture_clock"))
+                if(options.containsKey(key)) childOptions.put(key,options.get(key));
+            var child=new ModelReader(inputs,source,childOptions).load(depth+1);
             mount(child,cfg);
         }
         return scene;
@@ -121,6 +124,8 @@ public final class ModelReader {
             if(java.nio.file.Files.exists(side)) {
                 var doc=inputs.document(side);
                 if(doc.containsKey("animation")) meta=sub(doc,"animation");
+                if(doc.size()>(meta==null?0:1))
+                    scene.warnings.add("Only the animation section of "+name+".mcmeta is supported");
             } else inputs.bytes(side);
         }
         require(bytes!=null && bytes.length>24 && bytes[0]==(byte)137 && bytes[1]==80,"Missing PNG texture");
@@ -133,18 +138,19 @@ public final class ModelReader {
             inputs.reservePixels((long)width*height);
             boolean project=Set.of("java_block","bedrock","bedrock_block","bedrock_old","modded_entity","skin","geckolib_model").contains(kind);
             double u=project?w:get(t,"uv_width",w),v=project?h:get(t,"uv_height",h);
+            boolean pixelUV=u==0 && v==0;
             if(u==0) u=width;
             if(v==0) v=height;
             require(u>0 && v>0,"UV resolution");
             int frames=geo || Set.of("modded_entity","optifine_entity","optifine_part","skin").contains(kind) ? 1 : Math.max(1,(int)Math.ceil(u*height/(v*width)-.05));
-            boolean whole=false;
-            if(meta!=null) {
-                int fh=integer(meta.getOrDefault("height",Math.min(integer(meta.getOrDefault("width",width)),height)));
-                require(fh>0 && height%fh==0 && get(meta,"width",width)==width,"Expected vertical mcmeta strip");
-                frames=height/fh;
-                whole=frames>1 && Math.abs(u*height/(v*width)-1)<.02;
+            Flipbook timing;
+            try {
+                timing=Flipbook.read(t,meta,width,height,frames,kind,options);
+            } catch(IllegalArgumentException invalid) {
+                if(meta==null) throw invalid;
+                String name=str(t,"relative_path",str(t,"path",str(t,"name","")));
+                throw new IllegalArgumentException(name+".mcmeta: "+invalid.getMessage(),invalid);
             }
-            require(frames<=255 && height%frames==0,"Invalid flipbook");
             int index=scene.textures.size();
             slots.put(str(t,"uuid",""+index),index);
             if("emissive".equals(t.get("render_mode"))) emissive.add(index);
@@ -164,21 +170,11 @@ public final class ModelReader {
             });
             var image=reader.read(0);
             inputs.budget.check();
-            var timing=Flipbook.read(t,meta,frames,kind);
-            int fh=height/frames;
-            if(timing.order()!=null) {
-                int count=timing.order().length;
-                inputs.reservePixels((long)width*fh*count);
-                var strip=new BufferedImage(width,fh*count,BufferedImage.TYPE_INT_ARGB);
-                int[] line=new int[width];
-                for(int j=0;j<count;j++) for(int y=0;y<fh;y++) {
-                    inputs.budget.check();
-                    image.getRGB(0,timing.order()[j]*fh+y,width,1,line,0,width);
-                    strip.setRGB(0,j*fh+y,width,1,line,0,width);
-                }
-                image=strip; frames=count;
-            }
-            scene.textures.add(new Texture(image,width/u,(whole?height:fh)/v,frames,timing.fps()));
+            // Some projects specify the whole sheet resolution but draw only the first frame.
+            // A square grid has the same aspect as one frame, so prefer the declared frame UVs there.
+            boolean whole=meta!=null && (pixelUV || width/timing.width()!=height/timing.height())
+                && Math.abs(u*height/(v*width)-1)<.02;
+            scene.textures.add(timing.texture(inputs,image,(whole?width:timing.width())/u,(whole?height:timing.height())/v));
         } finally { reader.dispose(); }
     }
     /** Only accept literal assignments. Do not run editor scripts or infer unbound runtime queries. */
@@ -234,7 +230,21 @@ public final class ModelReader {
             Animation.gecko(scene,inputs.document(side),options);
         else {
             inputs.bytes(side);
-            Animation.blockbench(scene,rows(doc,"animations"),withPlaceholders(doc,options),mirrored,excludedGroups);
+            for(String id:groups.keySet()) if(!visited.contains(id)) excludedGroups.add(id);
+            Animation.blockbench(scene,rows(doc,"animations"),withPlaceholders(doc,options),mirrored,excludedGroups,parts.keySet());
+        }
+    }
+    // A hidden branch may contain inline groups absent from the top-level group table.
+    // Remember their UUIDs so a stale name cannot redirect a track to a visible sibling.
+    private void exclude(Map<String,Object> group,int depth) {
+        inputs.budget.check();
+        require(depth<=128,"Hierarchy too deep");
+        String id=str(group,"uuid","");
+        if(!id.isEmpty() && !excludedGroups.add(id)) return;
+        for(Object child:rows(group,"children")) {
+            if(child instanceof String key) {
+                if(groups.containsKey(key)) exclude(groups.get(key),depth+1);
+            } else exclude(obj(child),depth+1);
         }
     }
     private void visit(Object node,int parent,int depth,double[] shift,String armature) {
@@ -248,7 +258,7 @@ public final class ModelReader {
         e.putAll(parts.getOrDefault(id,Map.of()));
         e.putAll(raw);
         if(!flag(e,"visibility",true) || !flag(e,"export",true)) {
-            if(e.containsKey("children") && e.containsKey("uuid")) excludedGroups.add(id);
+            exclude(e,depth);
             scene.warnings.add("Hidden or non-exported element "+id);
             return;
         }
@@ -383,6 +393,44 @@ public final class ModelReader {
     private static double[] mirror(double[] a,boolean rotation) {
         a[0]*=-1; if(rotation) a[1]*=-1; return a;
     }
+    private List<Object> parentFirst(List<Object> bones) {
+        require(bones.size()<=5000,"Too many bones");
+        var names=new HashSet<String>();
+        boolean ordered=true;
+        for(Object raw:bones) {
+            inputs.budget.check();
+            var bone=obj(raw);
+            String id=str(bone,"name",""),parent=str(bone,"parent","");
+            if(!parent.isEmpty() && !names.contains(parent)) ordered=false;
+            require(!id.isBlank() && names.add(id),"Invalid bone "+id);
+        }
+        if(ordered) return bones;
+        // Match the previous source-order passes without repeatedly scanning blocked descendants.
+        // Children before their parent wait one pass. Later siblings are eligible immediately.
+        var waiting=new HashMap<String,List<Integer>>();
+        var ready=new PriorityQueue<Integer>();
+        var next=new PriorityQueue<Integer>();
+        for(int i=0;i<bones.size();i++) {
+            String parent=str(obj(bones.get(i)),"parent","");
+            if(parent.isEmpty()) ready.add(i);
+            else {
+                if(!names.contains(parent)) throw new IllegalArgumentException("Missing parent "+parent);
+                waiting.computeIfAbsent(parent,k->new ArrayList<>(1)).add(i);
+            }
+        }
+        var result=new ArrayList<Object>(bones.size());
+        while(!ready.isEmpty()) {
+            inputs.budget.check();
+            int i=ready.remove();
+            var bone=obj(bones.get(i));
+            result.add(bone);
+            for(int child:waiting.getOrDefault(str(bone,"name",""),List.of()))
+                (child>i?ready:next).add(child);
+            if(ready.isEmpty()) { var swap=ready; ready=next; next=swap; }
+        }
+        require(result.size()==bones.size(),"Cyclic hierarchy or missing parent");
+        return result;
+    }
     private void bedrock(Map<String,Object> doc,String stem) throws IOException {
         scene.format="Bedrock "+str(doc,"format_version","");
         var matches=rows(doc,"minecraft:geometry").stream().map(Data::obj).filter(g->!options.containsKey("geometry")
@@ -391,42 +439,29 @@ public final class ModelReader {
         var geom=matches.getFirst();
         var d=sub(geom,"description");
         texture(map("path",str(options,"texture",stem+".png")),get(d,"texture_width",16),get(d,"texture_height",16),true);
-        var todo=new LinkedHashMap<String,Map<String,Object>>();
         var indices=new HashMap<String,Integer>();
         var hidden=new HashSet<String>();
-        for(var raw:rows(geom,"bones")) {
-            var b=obj(raw); String id=str(b,"name","");
-            require(!id.isBlank() && todo.put(id,b)==null && todo.size()<=5000,"Invalid bone "+id);
-        }
-        while(!todo.isEmpty()) {
-            int old=todo.size();
-            var iter=todo.entrySet().iterator();
-            while(iter.hasNext()) {
-                inputs.budget.check();
-                var entry=iter.next();
-                var b=entry.getValue(); String parent=str(b,"parent",""),name=entry.getKey();
-                if(!parent.isEmpty() && !indices.containsKey(parent)) continue;
-                int index=scene.bones.size();
-                require(!b.containsKey("poly_mesh") && !b.containsKey("texture_meshes"),"Unsupported Bedrock mesh");
-                scene.bones.add(new Bone(name,name,indices.getOrDefault(parent,-1),
-                    mirror(xyz(b,"pivot"),false),mirror(xyz(b,"rotation"),true)));
-                indices.put(name,index);
-                require(!b.containsKey("bind_pose_rotation") && !flag(b,"reset",false),
-                    "Unsupported Bedrock bind_pose_rotation/reset on "+name);
-                if(flag(b,"neverRender",false) || hidden.contains(parent)) {
-                    hidden.add(name);
-                    scene.warnings.add("Skipped neverRender hierarchy "+name);
-                } else {
-                    for(var c:rows(b,"cubes")) cube(obj(c),index,b);
-                    sub(b,"locators").forEach((label,value)->{
-                        var spot=value instanceof Map?obj(value):map("offset",value);
-                        scene.locators.add(new Locator(label,index,mirror(xyz(spot,"offset"),false),
-                            mirror(xyz(spot,"rotation"),true)));
-                    });
-                }
-                iter.remove();
+        for(var raw:parentFirst(rows(geom,"bones"))) {
+            inputs.budget.check();
+            var b=obj(raw); String parent=str(b,"parent",""),name=str(b,"name","");
+            int index=scene.bones.size();
+            require(!b.containsKey("poly_mesh") && !b.containsKey("texture_meshes"),"Unsupported Bedrock mesh");
+            scene.bones.add(new Bone(name,name,indices.getOrDefault(parent,-1),
+                mirror(xyz(b,"pivot"),false),mirror(xyz(b,"rotation"),true)));
+            indices.put(name,index);
+            require(!b.containsKey("bind_pose_rotation") && !flag(b,"reset",false),
+                "Unsupported Bedrock bind_pose_rotation/reset on "+name);
+            if(flag(b,"neverRender",false) || hidden.contains(parent)) {
+                hidden.add(name);
+                scene.warnings.add("Skipped neverRender hierarchy "+name);
+            } else {
+                for(var c:rows(b,"cubes")) cube(obj(c),index,b);
+                sub(b,"locators").forEach((label,value)->{
+                    var spot=value instanceof Map?obj(value):map("offset",value);
+                    scene.locators.add(new Locator(label,index,mirror(xyz(spot,"offset"),false),
+                        mirror(xyz(spot,"rotation"),true)));
+                });
             }
-            require(todo.size()<old,"Cyclic hierarchy or missing parent");
         }
         Path animation=inputs.local(file.getParent(),str(options,"animation_file",stem+".animation.json"));
         if(java.nio.file.Files.exists(animation) || options.containsKey("animation_file")) Animation.gecko(scene,inputs.document(animation),options);

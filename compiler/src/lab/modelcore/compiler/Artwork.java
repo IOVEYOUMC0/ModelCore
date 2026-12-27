@@ -7,10 +7,16 @@ import static lab.modelcore.compiler.Data.*;
 final class Artwork {
     final Scene scene;
     final int[] x,y,w,h,book,canonical;
+    private final int[] columns={1,1,1,1};
     boolean partial;
     int height,width;
     private final int pad;
     Artwork(Scene scene,int pad) {
+        this(scene,pad,false);
+    }
+    // Native sprites have their own tick schedules and are never part of the static atlas.
+    final java.util.BitSet separate=new java.util.BitSet();
+    Artwork(Scene scene,int pad,boolean vanilla) {
         this.scene=scene; this.pad=pad;
         int n=scene.textures.size(),page=0;
         canonical=new int[n]; x=new int[n]; y=new int[n]; w=new int[n]; h=new int[n]; book=new int[n];
@@ -22,6 +28,10 @@ final class Artwork {
         for(var f:faces) {
             int i=f.image(); double[] uv=f.uv();
             Scene.Texture t=scene.textures.get(i);
+            if(vanilla && !t.animation().isEmpty()) {
+                separate.set(i);
+                continue;
+            }
             for(int j=0;j<uv.length;j+=2) {
                 x[i]=Math.min(x[i],Math.min(t.pixels().getWidth()-1,(int)uv[j]));
                 y[i]=Math.min(y[i],Math.min(t.pixels().getHeight()/t.frames()-1,(int)uv[j+1]));
@@ -43,8 +53,27 @@ final class Artwork {
             width=Math.max(width,w[i]+2*pad);
             height+=h[i]*t.frames()+2*pad;
         }
-        require(page<=3 && width>0,"Invalid artwork or too many flipbooks");
+        require(page<=3 && (width>0 || !separate.isEmpty()),"Invalid artwork or too many flipbooks");
+        for(int i=separate.nextSetBit(0);i>=0;i=separate.nextSetBit(i+1)) x[i]=y[i]=0;
     }
+    String slot(int i) {
+        return !separate.get(i) || (width==0 && separate.nextSetBit(0)==i) ? "d" : "a"+i;
+    }
+    // V5 stores the number of page columns per clock. Only Ray pages have
+    // zero padding and may span several columns. Aliases use the same clock.
+    int heightAt(int tileWidth,boolean commit) {
+        if(pad!=0) return height;
+        int rows=0;
+        for(int i=0;i<w.length;i++) if(w[i]>0 && canonical[i]==i) {
+            int count=scene.textures.get(i).frames();
+            int across=Math.min(count,tileWidth/w[i]);
+            rows+=Math.ceilDiv(count,across)*h[i];
+            if(commit) columns[book[i]]=across;
+        }
+        if(commit) height=rows;
+        return rows;
+    }
+    int columns(int i) { return columns[book[i]]; }
     private static boolean same(BufferedImage a,BufferedImage b) {
         if(a.getWidth()!=b.getWidth() || a.getHeight()!=b.getHeight()) return false;
         for(int j=0;j<a.getHeight();j++) {
@@ -80,6 +109,8 @@ final class Artwork {
     }
     void draw(BufferedImage out,int start) {
         int cursor=0;
+        var output=((DataBufferInt)out.getRaster().getDataBuffer()).getData();
+        int outputWidth=out.getWidth();
         for(int i=0;i<w.length;i++) if(w[i]>0) {
             var t=scene.textures.get(i);
             if(canonical[i]!=i) {
@@ -87,19 +118,27 @@ final class Artwork {
                 continue;
             }
             BufferedImage src=t.pixels();
+            int across=columns(i);
             for(int v=-pad;v<h[i]*t.frames()+pad;v++) {
                 Budget.poll();
                 int row=Math.clamp(v,0,h[i]*t.frames()-1);
-                int sy=y[i]+row%h[i]+row/h[i]*(src.getHeight()/t.frames());
-                for(int u=-pad;u<w[i]+pad;u++) {
-                    int pixel=src.getRGB(x[i]+Math.clamp(u,0,w[i]-1),sy);
-                    int alpha=pixel>>>24;
-                    partial|=alpha>0 && alpha<255;
-                    out.setRGB(u+pad,start+cursor+v+pad,pixel);
+                int page=row/h[i];
+                int sy=y[i]+row%h[i]+page*(src.getHeight()/t.frames());
+                int left=pad+page%across*w[i];
+                int top=start+cursor+pad+v-(page-page/across)*h[i];
+                int dst=top*outputWidth+left;
+                src.getRGB(x[i],sy,w[i],1,output,dst,outputWidth);
+                for(int p=1;p<=pad;p++) {
+                    output[dst-p]=output[dst];
+                    output[dst+w[i]-1+p]=output[dst+w[i]-1];
+                }
+                if(!partial) for(int u=0;u<w[i];u++) {
+                    int alpha=output[dst+u]>>>24;
+                    if(alpha>0 && alpha<255) { partial=true; break; }
                 }
             }
             x[i]=pad-x[i]; y[i]=cursor+pad-y[i];
-            cursor+=h[i]*t.frames()+2*pad;
+            cursor+=h[i]*Math.ceilDiv(t.frames(),across)+2*pad;
         }
     }
     double uv(Scene.Face face,int component) {

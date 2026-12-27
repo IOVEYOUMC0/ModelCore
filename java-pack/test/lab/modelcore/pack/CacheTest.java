@@ -71,6 +71,52 @@ class CacheTest {
         try(var files=Files.list(dir)) { assertTrue(files.noneMatch(f->f.toString().endsWith(".tmp"))); }
     }
 
+    @Test void palettePngIsLossless() throws Exception {
+        var image=new BufferedImage(32,24,BufferedImage.TYPE_INT_ARGB);
+        int[] colors={0x00000000,0xFFFFAA22,0xCC113355,0xFFFFFFFF};
+        for(int y=0;y<image.getHeight();y++) for(int x=0;x<image.getWidth();x++)
+            image.setRGB(x,y,colors[(x/4+y/3)%colors.length]);
+        byte[] encoded=PackBuilder.png(image);
+        assertEquals(3,encoded[25] & 0xFF,"indexed PNG color type");
+        var decoded=ImageIO.read(new java.io.ByteArrayInputStream(encoded));
+        assertEquals(image.getWidth(),decoded.getWidth());
+        assertEquals(image.getHeight(),decoded.getHeight());
+        for(int y=0;y<image.getHeight();y++) for(int x=0;x<image.getWidth();x++)
+            assertEquals(image.getRGB(x,y),decoded.getRGB(x,y),"pixel "+x+","+y);
+    }
+
+    @Test void paletteBoundaryKeepsTransparentRgbAndSubimageStride() throws Exception {
+        for(int type:List.of(BufferedImage.TYPE_INT_ARGB,BufferedImage.TYPE_4BYTE_ABGR,BufferedImage.TYPE_INT_RGB))
+            for(int count:List.of(256,257)) {
+                var source=new BufferedImage(103,72,type).getSubimage(2,3,97,65);
+                for(int y=0;y<65;y++) for(int x=0;x<97;x++) {
+                    int k=(y*97+x)%count;
+                    source.setRGB(x,y,((k%3==0?0:k%3==1?127:255)<<24)|0x123000|k);
+                }
+                var encoded=PackBuilder.png(source);
+                assertEquals(count==256,encoded[25]==3,"indexed only when lossless");
+                var read=ImageIO.read(new java.io.ByteArrayInputStream(encoded));
+                assertArrayEquals(source.getRGB(0,0,97,65,null,0,97),read.getRGB(0,0,97,65,null,0,97));
+            }
+    }
+
+    @Test void damagedAnimationIsAMissEvenWithValidCacheChecksum() throws Exception {
+        var cache=new ModelCache(root,budget);
+        String key="9".repeat(64);
+        var png=PackBuilder.png(new BufferedImage(8,16,BufferedImage.TYPE_INT_ARGB));
+        var product=new Product(null,map(),map(),map("size",List.of(8,16),"animated_textures",List.of("d")));
+        for(String json:List.of("","{}","{\"animation\":{\"frames\":[0,2]}}","{\"animation\":{\"height\":3}}")) {
+            cache.write(key,product,Map.of("d",new PackBuilder.Sprite(png,json.isEmpty()?null:
+                json.getBytes(java.nio.charset.StandardCharsets.UTF_8))));
+            assertNull(cache.read(key));
+            assertEquals(0,budget.reserved());
+        }
+        var meta="{\"animation\":{\"frames\":[0,1]}}".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        cache.write(key,product,Map.of("d",new PackBuilder.Sprite(png,meta)));
+        assertArrayEquals(meta,cache.read(key).sprites().get("d").meta());
+        assertEquals(0,budget.reserved());
+    }
+
     @Test void fullArchiveAndComposerRecovery() throws Exception {
         var events=new ArrayList<String>();
         var listener=new PackBuilder.Progress() {

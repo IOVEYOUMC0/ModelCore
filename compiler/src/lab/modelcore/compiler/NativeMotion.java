@@ -47,18 +47,81 @@ public final class NativeMotion {
     private final long[] cells;
 
     public static Plan plan(Scene scene,Map<String,Object> options,Policy policy,Budget budget) {
-        return plan(scene,options,policy,budget,false);
+        try(var reserve=budget.reserve(skeletonBytes(scene))) {
+            var clips=Animation.select(scene,options);
+            var skeleton=fold(scene,clips,budget);
+            Plan plan=plan(skeleton,options,policy,budget,false,clips);
+            if(skeleton.scene==scene) return plan;
+            // Public group membership always uses the caller's original bone indices.
+            var groups=new ArrayList<Group>();
+            for(var g:plan.groups) {
+                var members=new TreeSet<Integer>();
+                for(int i:g.cubes) members.add(scene.boxes.get(i).bone());
+                groups.add(new Group(List.copyOf(members),g.cubes,g.moving));
+            }
+            return new Plan(List.copyOf(groups),policy,plan.samples,plan.scaled);
+        }
     }
-    static Plan plan(Scene scene,Map<String,Object> options,Policy policy,Budget budget,boolean export) {
+    record Skeleton(Scene scene,int[] active) {}
+    static long skeletonBytes(Scene scene) {
+        return 256L*(scene.bones.size()+ (long)scene.boxes.size());
+    }
+    /** Collapse only constant rigid subtrees. The original scene is also used by Ray.
+     * Keep source indices for animation layers, mount frames and the exported cube lists. */
+    static Skeleton fold(Scene scene,List<Animation> clips,Budget budget) {
         require(scene.triangles.isEmpty() && !scene.boxes.isEmpty(),"Native groups require cuboids");
-        require(scene.boxes.stream().noneMatch(Scene.Box::glow) &&
-            scene.textures.stream().allMatch(t->t.frames()==1),"Native groups cannot preserve emissive or animated textures");
+        int n=scene.bones.size();
+        var keep=new BitSet(n);
+        var scaled=new BitSet(n);
+        for(var clip:clips) clip.scaleBones(scaled,0);
+        for(int i=0;i<n;i++) {
+            budget.check();
+            int parent=scene.bones.get(i).parent();
+            // Rotated descendants of non-uniform scales need their own shear validation.
+            if(parent>=0 && scaled.get(parent)) scaled.set(i);
+            if(parent<0 || scaled.get(i)) keep.set(i);
+            for(var clip:clips) if(clip.moves(i)) { keep.set(i); break; }
+        }
+        for(int i=n-1;i>=0;i--) if(keep.get(i)) {
+            int parent=scene.bones.get(i).parent();
+            if(parent>=0) keep.set(parent);
+        }
+        if(keep.cardinality()==n) return new Skeleton(scene,null);
+        var folded=new Scene();
+        folded.bones.addAll(scene.bones);
+        folded.textures.addAll(scene.textures);
+        int[] owner=new int[n];
+        double[] matrices=new double[12*n],local=new double[12];
+        for(int i=0;i<n;i++) {
+            budget.check();
+            if(keep.get(i)) { owner[i]=i; continue; }
+            var b=scene.bones.get(i);
+            int p=b.parent();
+            owner[i]=owner[p];
+            Affine.set(local,0,b.pivot(),b.rotation(),0,null);
+            if(keep.get(p)) System.arraycopy(local,0,matrices,12*i,12);
+            else Affine.compose(matrices,12*p,local,0,matrices,12*i);
+        }
+        for(var box:scene.boxes) {
+            budget.check();
+            int bone=box.bone();
+            if(keep.get(bone)) folded.boxes.add(box);
+            else {
+                double[] transform=new double[12];
+                Affine.compose(matrices,12*bone,box.transform(),0,transform,0);
+                folded.boxes.add(new Scene.Box(owner[bone],box.centre(),box.half(),transform,box.faces(),box.glow()));
+            }
+        }
+        return new Skeleton(folded,keep.stream().toArray());
+    }
+    static Plan plan(Skeleton skeleton,Map<String,Object> options,Policy policy,Budget budget,boolean export,List<Animation> clips) {
+        Scene scene=skeleton.scene;
+        NativeModel.validateMaterials(scene);
         try(var memory=budget.reserve(4096L*scene.bones.size()+(4L<<20)); var scope=budget.enter()) {
             double tolerance=Data.get(options,"native_group_error",0);
             require(tolerance>=0 && tolerance<=.05,"native_group_error must be 0..0.05 author pixels");
-            var planner=new NativeMotion(scene,budget,tolerance);
+            var planner=new NativeMotion(scene,budget,tolerance,skeleton.active);
             planner.export=export;
-            var clips=Animation.select(scene,options);
             for(var clip:clips) {
                 if(export) require(clip.jumps().length==0,"Native motion cannot interpolate jumps in "+clip.name);
                 planner.sample(clip);
@@ -74,7 +137,7 @@ public final class NativeMotion {
         }
     }
 
-    private NativeMotion(Scene scene,Budget budget,double tolerance) {
+    private NativeMotion(Scene scene,Budget budget,double tolerance,int[] active) {
         this.tolerance=tolerance;
         this.scene=scene;
         this.budget=budget;
@@ -88,7 +151,7 @@ public final class NativeMotion {
         inexact=new boolean[n];
         bound=new boolean[n]; moving=new boolean[n];
         inverse=new double[12*n]; relative=new double[12*n];
-        Arrays.setAll(stack,i->new Animation.Pose(scene));
+        Arrays.setAll(stack,i->new Animation.Pose(scene,active));
     }
 
     private void sample(Animation clip) {
@@ -139,7 +202,7 @@ public final class NativeMotion {
 
     private void evaluate(Animation clip,double t,Animation.Pose pose) {
         budget.check();
-        require((long)++samples*scene.bones.size()<=1_000_000,"Native motion sample budget exceeded");
+        require((long)++samples*pose.size()<=1_000_000,"Native motion sample budget exceeded");
         clip.pose(scene,t,pose);
         var m=pose.matrix;
         if(samples==1 && !verify && tolerance>0) for(var box:scene.boxes) {

@@ -19,6 +19,12 @@ class NativeRigTest {
                 var rig=NativeRig.read(product.report());
                 assertEquals(name.equals("manta")?10:3,rig.groups());
                 var clip=Animation.select(scene,options).getFirst();
+                if(name.equals("manta")) {
+                    for(int tick=0;tick<40;tick+=2) {
+                        assertEquals(2,rig.sampleTicks(0,tick/40.,40,2));
+                        assertEquals(4,rig.sampleTicks(0,tick/40.,40,4));
+                    }
+                }
                 var pose=new Animation.Pose(scene);
                 var transform=sub(sub(product.item(),"model"),"transformation");
                 var translation=vec(transform.get("translation"),3);
