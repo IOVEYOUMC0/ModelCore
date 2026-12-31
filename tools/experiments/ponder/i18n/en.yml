@@ -1,0 +1,96 @@
+ui:
+  title: 'ModelCore  ·  Workshop'
+  paused: 'Paused · {step}'
+  playing: 'Playing · {step}'
+  reverse: 'Reverse · {step}'
+  done: 'Done · {step}'
+  left: Turn left
+  turn: Turn 90°
+  zoom: Zoom
+  toggle: Pause / Resume
+  layout: Side / Near
+  previous: Previous key
+  next: Next key
+  replay: Replay
+  close: Close
+lesson:
+  gears:
+    title: Gears
+    input:
+      name: Input
+      body: The small gear drives the big gear.
+      short: Drives
+      hint: Watch the teeth meet
+    hub:
+      name: Output
+      body: Watch the teeth turn around the shaft.
+      short: Driven
+      hint: Follow a tooth on the rim
+    rim:
+      name: Output
+      body: Meshed gears turn in opposite directions.
+      short: Reversed
+      hint: Compare turns. Click the clock
+    ratio:
+      name: Output
+      body: Two turns in. One turn out.
+      short: Slower
+      hint: Click the compass to replay
+    tip:
+      name: Watch
+      body: Find both shafts. Watch the teeth meet.
+      hint: Click the clock to go on
+  press:
+    title: Press
+    ram:
+      name: Ram
+      body: The ram moves down the guide.
+      short: Lowering
+      hint: Watch the lower edge
+    part:
+      name: Part
+      body: The ram meets the part here.
+      short: Contact
+      hint: Click the clock to lift the ram
+    return:
+      name: Ram
+      body: The ram lifts. The part stays.
+      short: Lifting
+      hint: Click the compass to replay
+  stroke:
+    title: Press
+    ram:
+      name: Ram
+      body: The ram moves down the guide.
+      hint: Watch the lower edge
+  door:
+    title: Hinge
+    handle:
+      name: Handle
+      body: The handle swings in an arc.
+      hint: Follow the handle
+live:
+  stroke:
+    name: '{part}'
+    body: "Watch the ram.\n{tick} / <arg:end>"
+  speed:
+    name: '{part}'
+    body: "Speed {rpm} RPM\nGear <arg:gear>"
+  player:
+    name: Viewer
+    body: "Player {player}\nStep {step}"
+  external:
+    name: '{part}'
+    body: "Speed %mcqa_rpm% RPM\nUser %mcqa_viewer%"
+  meter:
+    name: 'Speed %mcqa_pulse%'
+    body: "%mcqa_pulse% RPM\n{player}"
+  failure:
+    name: '{part}'
+    body: "Temp %mcqa_broken% ℃"
+  unknown:
+    name: '{part}'
+    body: "Temp %mcqa_unknown% ℃\nSpeed {rpm} RPM"
+  long:
+    name: '{part}'
+    body: "Look at the two shafts. Notice how the gears turn in opposite directions at {rpm} RPM. The teeth push against one another."

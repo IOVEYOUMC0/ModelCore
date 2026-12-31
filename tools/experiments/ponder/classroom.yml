@@ -1,0 +1,406 @@
+# 本地 QA 教学实验。更改后用 pack.py 编译。所有尺寸使用 GUI 逻辑像素。
+fonts:
+  pixel:
+    source: unifont
+    bits: 1
+    charset: lesson
+default: standard
+# 精确语言 → 基础语言 → fallback → 课程原文。语言按玩家独立选择。
+fallback: zh_cn
+languages:
+  zh_cn: i18n/zh_cn.yml
+  en: i18n/en.yml
+# 第三方替换仅接受词典中的模板。未安装或未注册时显示 fallback。
+placeholders:
+  papi: true
+  fallback: '?'
+  refreshTicks: 10
+# 为运行时文本额外保留的字符。菜单和课程原文会自动加入。
+extra: ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 !?.,:-+/@%_()[]°·转速速度驱动齿轮输出输入变化当前正常测试单槽牌动力数字方向和接触位置然后再看侧面最后回到起点温度负载运行频率自定义中英文先看主动轮转动另一两者方向相反。…，：、？；！《》℃·×°（）—“”输入输出部件名称全新显示标题目标说明脚本标题边界驱动温度静止例示速度升降箱子载具车轮表注意我配置视角退回说明
+# 基础样式。width 或 height 设为 0 时按内容排版，maxWidth 与安全边界仍生效。
+base:
+  font: pixel
+  scale: 1.0
+  titleSize: 10
+  bodySize: 8
+  titleColor: '#7fffe7'
+  bodyColor: '#f7fbff'
+  textAlpha: 1
+  shadow: false
+  shadowColor: '#071320'
+  tracking: 0
+  leading: 2
+  maxLines: 4
+  align: left
+  titleAlign: left
+  snap: true
+  reserveDigits: 0
+  # 侧栏可用矩形，右、下边界不含在内。就近布局可向模型侧靠近。
+  area: [83, 12, 162, 79]
+  width: 76
+  height: 60
+  minWidth: 48
+  maxWidth: 76
+  padding: 4
+  margin: 1
+  offsetX: 0
+  offsetY: 3
+  background: '#1a3249'
+  backgroundAlpha: 1
+  borderColor: '#466680'
+  border: 1
+  texture: null
+  slice: 0
+  lineColor: '#08fafe'
+  lineWidth: 1
+  route: elbow
+  icon: ring
+  radius: 3.25
+# 样式只覆盖不同的字段。scale 作用于标题与正文，取整为 GUI 像素。
+styles:
+  standard: {}
+  heading:
+    titleSize: 12
+    height: 62
+    offsetY: 1
+  large:
+    titleSize: 12
+    bodySize: 10
+    leading: 1
+    padding: 3
+    height: 64
+    offsetY: 0
+  body:
+    bodySize: 8
+    tracking: 0
+    leading: 1
+    padding: 3
+    scale: 1.125
+    titleSize: 9
+  compact:
+    titleSize: 8
+    maxWidth: 70
+    width: 0
+    height: 0
+    padding: 3
+    offsetX: 3
+    offsetY: 4
+  narrow:
+    area: [87, 12, 158, 79]
+    maxWidth: 68
+    width: 66
+    padding: 3
+  glass:
+    backgroundAlpha: 0.28
+  readout:
+    align: right
+    titleAlign: center
+    titleColor: '#ffe089'
+    bodyColor: '#fff5d6'
+    reserveDigits: 3
+    shadow: true
+    background: '#473336'
+    backgroundAlpha: 0.85
+    borderColor: '#dfa05c'
+    lineColor: '#ffd375'
+    lineWidth: 1.6
+    route: straight
+    icon: diamond
+    radius: 3.75
+  frame:
+    titleSize: 9
+    align: center
+    titleAlign: center
+    maxLines: 4
+    bodyColor: '#fdf7e9'
+    shadow: true
+    textAlpha: 0.94
+    padding: 4
+    texture: frame.png
+    slice: 3
+    border: 0
+    lineWidth: 1.4
+    icon: dot
+    radius: 2.6
+    lineColor: '#8ef8b3'
+  spaced:
+    titleSize: 9
+    bodySize: 8
+    tracking: 1
+    leading: 3
+    maxLines: 4
+    titleAlign: center
+    border: 2
+    height: 62
+    offsetY: 1
+    snap: false
+  pair:
+    radius: 2.25
+    titleSize: 8
+    maxLines: 1
+    height: 29
+    padding: 3
+    margin: 2
+    width: 74
+    offsetY: 1
+# range 为动画片段的起止刻，duration 为播放用时，wait 为教学停顿。offset 使用模型局部单位。
+lessons:
+  - id: gears
+    display: fixed
+    title: 齿轮传动
+    model: gear_lesson
+    clip: lesson
+    clipTicks: 200
+    range: [62, 98]
+    duration: 80
+    wait: 40
+    camera:
+      yaw: 33.75
+      zoomStep: 3
+      rootYaw: -101.25
+      pitch: 14
+      scale: 1.03
+      offset:
+        - 0
+        - -2
+    keys:
+      - 8
+      - 40
+      - 72
+    cues:
+      - id: input
+        step: 1
+        from: 0
+        until: 14
+        target: bone:input_gear
+        offset:
+          - 0
+          - 0
+          - -4.79
+        name: 输入轮
+        short: 输入动力。
+        companion: hub
+        companionAbove: true
+        body: "先看小轮。\n它把动力传给\n旁边的大轮。"
+        hint: 留意两轮接触处
+        localeKey: lesson.gears.input
+      - id: hub
+        step: 1
+        from: 16
+        target: bone:output_gear
+        offset:
+          - 0
+          - 0
+          - -4.79
+        name: 输出轮
+        short: 接收动力。
+        companion: input
+        body: "找到大轮的轴。\n看轮齿怎样\n绕轴转动。"
+        hint: 接着看外圈的齿
+        localeKey: lesson.gears.hub
+      - id: rim
+        step: 2
+        from: 26
+        until: 60
+        target: bone:output_gear
+        offset:
+          - -6.013
+          - 1.196
+          - -2.121
+        witness:
+          - 86
+          - 5
+        name: 输出轮
+        short: 转向相反。
+        companion: input
+        body: "两轮外啮合，\n大轮和小轮\n转向相反。"
+        hint: 观察两轮转向，点时钟继续
+        localeKey: lesson.gears.rim
+      - id: ratio
+        step: 3
+        from: 60
+        target: bone:output_gear
+        offset:
+          - -6.013
+          - 1.196
+          - -2.121
+        witness:
+          - 86
+          - 5
+        name: 输出轮
+        short: 大轮转得慢。
+        companion: input
+        body: "小轮转两圈，\n大轮转一圈。\n转速比为 2:1。"
+        hint: 点指南针重播
+        localeKey: lesson.gears.ratio
+    independent:
+      localeKey: lesson.gears.tip
+      name: 观察方法
+      body: "先找两根轴，\n再看相邻轮齿\n怎样传递动力。"
+      hint: 点时钟继续
+    highlight:
+      mode: tint
+      color: '#1af2ff'
+      strength: 0.45
+    fadeTicks: 3
+  - id: press
+    title: 冲压成形
+    model: gear_lesson
+    clip: lesson
+    clipTicks: 200
+    range: [100, 120]
+    duration: 40
+    wait: 20
+    camera:
+      rootYaw: -123.75
+      pitch: 13
+      scale: 1.14
+      offset:
+        - 0
+        - -2
+    keys:
+      - 6
+      - 20
+      - 34
+    cues:
+      - id: ram
+        step: 1
+        target: bone:press
+        offset:
+          - 0
+          - -5.636
+          - -2.43
+        witness:
+          - 110
+          - 5
+        name: 压头
+        short: 沿导杆下降。
+        companion: part
+        body: "压头沿导杆\n向下运动，\n靠近台面。"
+        hint: 留意压头的下沿
+        from: 0
+        localeKey: lesson.press.ram
+      - id: part
+        step: 2
+        target: bone:product
+        offset:
+          - 0
+          - 0.4
+          - -2.12
+        witness:
+          - 114
+          - 5
+        name: 工件
+        short: 观察接触面。
+        companion: ram
+        companionAbove: true
+        body: "压头降到低点。\n看工件上方的\n接触位置。"
+        hint: 点时钟继续，观察压头回升
+        from: 13
+        localeKey: lesson.press.part
+        style: frame
+        highlight: { mode: outline, color: '#ffdd82', width: 2 }
+      - id: return
+        step: 3
+        target: bone:press
+        offset:
+          - 0
+          - -5.636
+          - -2.43
+        witness:
+          - 110
+          - 5
+        name: 压头
+        short: 向上复位。
+        companion: part
+        body: "压头向上复位，\n工件留在台面。"
+        hint: 点指南针重播
+        from: 27
+        localeKey: lesson.press.return
+    highlight:
+      mode: dim
+      color: '#ffd485'
+      strength: 0.64
+    fadeTicks: 3
+  - id: stroke
+    title: 冲压成形
+    model: gear_lesson
+    clip: lesson
+    clipTicks: 200
+    range: [100, 120]
+    duration: 40
+    wait: 0
+    camera:
+      rootYaw: -123.75
+      pitch: 13
+      scale: 1.14
+      offset:
+        - 0
+        - -2
+    keys:
+      - 6
+      - 20
+      - 34
+    cues:
+      - id: ram
+        step: 1
+        target: bone:press
+        offset:
+          - 0
+          - -5.636
+          - -2.43
+        witness:
+          - 110
+          - 5
+        name: 压头
+        body: "压头沿导杆\n向下运动，\n靠近台面。"
+        hint: 留意压头的下沿
+        from: 0
+        localeKey: lesson.stroke.ram
+        liveKey: live.stroke
+        args: { end: 40 }
+    highlight:
+      mode: tint
+      color: '#1af2ff'
+      strength: 0.45
+    fadeTicks: 3
+  - id: door
+    title: 车门铰链
+    model: trail_rover
+    clip: door_left
+    clipTicks: 15
+    range: [0, 15]
+    duration: 50
+    wait: 0
+    camera:
+      rootYaw: 123.75
+      pitch: 9
+      scale: 1.16
+      offset:
+        - 0
+        - -1
+    keys:
+      - 4
+      - 25
+      - 46
+    cues:
+      - id: handle
+        step: 1
+        target: visual:handle
+        offset:
+          - -0.42
+          - 0.341
+          - 0
+        witness:
+          - 648
+          - 1
+        name: 车门把手
+        body: "车门绕铰链转。\n把手随车门\n沿弧线移动。"
+        hint: 看把手和铰链的距离
+        from: 0
+        localeKey: lesson.door.handle
+    highlight:
+      mode: tint
+      color: '#a2ffc2'
+      strength: 0.64
+    fadeTicks: 3
