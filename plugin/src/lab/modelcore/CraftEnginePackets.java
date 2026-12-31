@@ -10,13 +10,26 @@ import org.bukkit.plugin.Plugin;
 /** Reuse the same vanilla packet and bundle format for both transports. Main thread only. */
 final class CraftEnginePackets extends VanillaPackets {
     private Sender sender;
-    private long submitted, fallback;
+    private long submitted, fallback, direct;
+    private boolean paperOnly;
 
     CraftEnginePackets() throws ReflectiveOperationException {
-        sender = Sender.bind(Bukkit.getPluginManager().getPlugin("CraftEngine"));
+        this(true);
+    }
+
+    CraftEnginePackets(boolean enabled) throws ReflectiveOperationException {
+        paperOnly=!enabled;
+        if(enabled) enable();
+    }
+
+    void enable() throws ReflectiveOperationException {
+        paperOnly=false;
+        sender=Sender.bind(Bukkit.getPluginManager().getPlugin("CraftEngine"));
     }
 
     void disable() { sender = null; }
+    void paperOnly() { disable(); paperOnly=true; }
+    long directPackets() { return direct; }
     boolean active() { return sender != null && sender.plugin().isEnabled(); }
 
     // A successful handoff counts once, even for a bundle. This does not measure wire traffic.
@@ -24,6 +37,11 @@ final class CraftEnginePackets extends VanillaPackets {
     long fallbackPackets() { return fallback; }
 
     @Override public void send(Player viewer, Object packet) {
+        if(paperOnly) {
+            super.send(viewer,packet);
+            direct++;
+            return;
+        }
         if (!active()) {
             disable();
         } else if (sender.trySend(viewer, packet)) {

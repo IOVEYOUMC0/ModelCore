@@ -44,7 +44,7 @@ public final class CommandRouterTest {
         ModelCoreCommand router = new ModelCoreCommand(null, null, null, null);
         check(router.execute(sender, new String[]{"menu"}), "old preview command is handled");
         check(router.execute(sender, new String[]{"reload"}), "old admin command is handled");
-        check(router.execute(sender, new String[]{"world", "manta"}), "old world layout is handled");
+        check(router.execute(sender, new String[]{"world", "post_fox"}), "old world layout is handled");
         check(router.execute(sender, new String[]{"world"}), "world without an action prints usage");
         check(messages[0] == 4, "old and incomplete commands never reach a module");
     }

@@ -1,0 +1,13 @@
+block_state_mappings:
+  note_block[instrument=basedrum,note=1,powered=true]: note_block[instrument=harp,note=1,powered=true]
+  note_block[instrument=basedrum,note=1,powered=false]: note_block[instrument=harp,note=1,powered=false]
+blocks:
+  demo:inlay:
+    state:
+      auto_state: solid
+      model:
+        path: demo:block/inlay
+        generation:
+          parent: minecraft:block/cube_all
+          textures:
+            all: demo:block/inlay

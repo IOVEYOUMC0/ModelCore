@@ -1,0 +1,46 @@
+[
+  {
+    "id": "pilot",
+    "name": "Pilot",
+    "file": "pack/pilot.geo.json",
+    "backend": "ray",
+    "native_variant": "motion",
+    "animation_import": "selected",
+    "animation": "idle",
+    "animations": [
+      "walk"
+    ],
+    "runtime_bones": [
+      "head",
+      "arm"
+    ],
+    "runtime_locators": [
+      "hand_tip"
+    ],
+    "cull": true,
+    "geometry_lod": {
+      "enabled": true,
+      "hysteresis": 2,
+      "protect": [
+        "body",
+        "head",
+        "arm"
+      ],
+      "levels": [
+        {
+          "distance": 12,
+          "auto": [
+            "trim"
+          ],
+          "max_size": 1.1
+        },
+        {
+          "distance": 28,
+          "exclude": [
+            "pack"
+          ]
+        }
+      ]
+    }
+  }
+]

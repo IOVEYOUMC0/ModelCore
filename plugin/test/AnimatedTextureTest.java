@@ -81,6 +81,30 @@ class AnimatedTextureTest {
             }
         }
     }
+    @Test void animatedEmissiveTexturesShareStripTimingAcrossNativeVariantAndDirectZip() throws Exception {
+        var src=fixture(true);
+        var file=src.resolve("test.bbmodel");
+        var doc=obj(Json.parse(Files.readString(file)));
+        obj(rows(doc,"textures").getFirst()).put("render_mode","emissive");
+        obj(rows(doc,"elements").get(2)).put("light_emission",5);
+        Files.writeString(file,json(doc));
+        Files.writeString(src.resolve("test.ui.json"),json(map("native_variant","motion","animation","move",
+            "bake_texture_interpolation",true)));
+        var options=new PackBuilder.Options(2,900,Duration.ofSeconds(60),256L<<20,root.resolve("cache"));
+        Path out=root.resolve("paired"),zip=root.resolve("direct.zip");
+        PackBuilder.build(root,out,options,null);
+        PackBuilder.buildNativeOnly(root,zip,options,null);
+        var caps=ArtifactStore.validate(out).details().get("test.native").capabilities();
+        assertTrue(caps.containsAll(List.of("animated_textures","emissive_faces")));
+        for(Path path:List.of(zip,out.resolve(PackBuilder.PACK),out.resolve(PackBuilder.MODULE)))
+            try(var archive=new ZipFile(path.toFile())) {
+                checkMixed(archive);
+                var model=read(archive,"models/item/native_motion/test.native/0.json");
+                assertEquals(List.of(15,0,5,0),rows(model,"elements").stream()
+                    .map(e->integer(obj(e).getOrDefault("light_emission",0))).toList());
+            }
+    }
+
     @Test void animatedGroupsSurviveBothExportsCacheAndReload() throws Exception {
         var src=fixture(true);
         Files.writeString(src.resolve("test.ui.json"),json(map("native_variant","motion","animation","move",

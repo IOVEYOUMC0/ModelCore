@@ -9,6 +9,7 @@ dist/
 qa/
 归档/
 archive/
+!docs/compiler/archive/
 
 # Generated packs, plugins and reports
 ModelCore.zip
@@ -21,5 +22,16 @@ composer/ModelCore-Composer.jar
 composer/build/
 
 # Imported user models
+/blueprints/*
+!/blueprints/wayfarers/
+/blueprints/wayfarers/*
+!/blueprints/wayfarers/brass_skiff.bbmodel
+!/blueprints/wayfarers/brass_skiff.ui.json
+!/blueprints/wayfarers/post_fox.bbmodel
+!/blueprints/wayfarers/post_fox.ui.json
+!/blueprints/wayfarers/tide_coffer.bbmodel
+!/blueprints/wayfarers/tide_coffer.ui.json
+!/blueprints/wayfarers/trail_rover.bbmodel
+!/blueprints/wayfarers/trail_rover.ui.json
 models/*
 !models/README.md

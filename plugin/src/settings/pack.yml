@@ -1,0 +1,34 @@
+# Enable the converter in config.yml. /mcore pack check validates without publishing.
+converter:
+  # The default project/ holds blueprints/, templates.yml, pack/, models/ and fashion/.
+  # A blank value uses plugins/ModelCore, including existing blueprints/ installations.
+  # An external project path can also contain pack/gallery.json, models/ and fashion/.
+  # Existing project paths are absolute or relative to plugins/ModelCore.
+  project-root: "project"
+
+  # The Java compiler runs inside the plugin worker. No Python installation or
+  # Minecraft client jar is required in production.
+  jobs: 2
+  memory-mb: 512
+  ray-steps: 900
+  # mixed keeps Ray/Mesh/Native together. native-only rejects non-Native models
+  # and emits a package without ModelCore core shaders.
+  profile: mixed
+  # Match the server and client. Other targets require native-only.
+  target: "26.3"
+  # Model, wardrobe, Composer and archive cache. Delete to force recompilation.
+  cache-directory: "cache/models"
+
+  # Direct child of plugins/ModelCore. Successful builds replace this folder.
+  output-directory: generated
+  timeout-seconds: 600
+
+  resource-pack:
+    # Public HTTP(S) URL serving ModelCore.zip from output-directory.
+    # Optional {sha1} expands to the ZIP digest. The HTTP host must enforce it.
+    # Blank delegates generated-pack confirmation to ModelCoreService.confirmPack.
+    url: ""
+    prompt: ModelCore model pack
+    force: false
+    # Diagnostic only. Records the deployment ID, hash and receipt transitions.
+    trace: false

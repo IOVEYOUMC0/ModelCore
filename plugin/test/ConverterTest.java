@@ -7,6 +7,7 @@ import java.util.zip.ZipEntry;
 import lab.modelcore.api.PackState;
 import org.bukkit.event.player.PlayerResourcePackStatusEvent.Status;
 import java.util.zip.ZipOutputStream;
+import static lab.modelcore.checks.TestWorkspace.V3;
 
 /** Filesystem and hashing checks for generated artifact publication. */
 public final class ConverterTest {
@@ -156,7 +157,7 @@ public final class ConverterTest {
         Path project=Files.createDirectory(root.resolve("variants"));
         Files.createDirectory(project.resolve("pack"));
         Files.createDirectory(project.resolve("examples"));
-        Files.copy(Path.of("examples/manta.bbmodel"),project.resolve("examples/manta.bbmodel"));
+        Files.copy(V3.resolve("examples/manta.bbmodel"),project.resolve("examples/manta.bbmodel"));
         Files.writeString(project.resolve("pack/gallery.json"),"""
             [{"file":"examples/manta.bbmodel","id":"fish","name":"Fish","animation":"idle","native_variant":"motion"},
              {"file":"examples/manta.bbmodel","id":"rest","name":"Rest","animation":"static","native_variant":"static"}]
@@ -189,7 +190,7 @@ public final class ConverterTest {
         Path project=Files.createDirectory(root.resolve("short-duration"));
         Files.createDirectory(project.resolve("pack"));
         Files.createDirectory(project.resolve("examples"));
-        Files.copy(Path.of("examples/manta.bbmodel"),project.resolve("examples/manta.bbmodel"));
+        Files.copy(V3.resolve("examples/manta.bbmodel"),project.resolve("examples/manta.bbmodel"));
         for (String backend : new String[]{"ray","native"}) {
             Path gallery=project.resolve("pack/gallery.json");
             Files.writeString(gallery,"[{\"file\":\"examples/manta.bbmodel\",\"id\":\"manta\",\"name\":\"Manta\",\"animation\":\"idle\",\"duration\":0.35,\"backend\":\""+backend+"\""+
@@ -210,7 +211,7 @@ public final class ConverterTest {
         Path project=Files.createDirectory(root.resolve("native-only-profile"));
         Files.createDirectory(project.resolve("pack"));
         Files.createDirectory(project.resolve("examples"));
-        Files.copy(Path.of("examples/lantern.bbmodel"),project.resolve("examples/lantern.bbmodel"));
+        Files.copy(V3.resolve("examples/lantern.bbmodel"),project.resolve("examples/lantern.bbmodel"));
         Files.writeString(project.resolve("pack/gallery.json"),
             "[{\"file\":\"examples/lantern.bbmodel\",\"id\":\"lantern\",\"name\":\"Lantern\",\"animation\":\"static\",\"backend\":\"native\"}]",
             StandardCharsets.UTF_8);
@@ -230,37 +231,64 @@ public final class ConverterTest {
         }
     }
 
+    private static ArtifactStore.Build buildAndValidate(Path root, Path project, Path staging,
+                                                         lab.modelcore.pack.PackBuilder.Progress progress) throws Exception {
+        var result = lab.modelcore.pack.PackBuilder.build(project,
+                staging, new lab.modelcore.pack.PackBuilder.Options(1, 900,
+                        java.time.Duration.ofSeconds(90), 256L << 20, null), progress);
+        check(result.models().size() == 3 && result.outfits() == 2, "embedded Java builder");
+        Path fixture = staging;
+        Path invalid = Files.createDirectory(root.resolve(".mixed-generation"));
+        var valid = ArtifactStore.validate(fixture);
+        valid.checkUnchanged(fixture);
+        check(valid.details().size() == valid.catalog().size(), "real Java receipt and archive");
+        for (String name : ArtifactStore.ARTIFACTS)
+            Files.copy(fixture.resolve(name), invalid.resolve(name), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        Files.copy(fixture.resolve("build.json"), invalid.resolve("build.json"));
+        Files.writeString(invalid.resolve("models.tsv"), "# stale", java.nio.file.StandardOpenOption.APPEND);
+        try {
+            ArtifactStore.validate(invalid);
+            check(false, "mixed generations accepted");
+        } catch (java.io.IOException expected) { ++checks; }
+        return valid;
+    }
+
     private static void checkJavaBuild(Path root) throws Exception {
-        var queue = new java.util.concurrent.LinkedBlockingQueue<Runnable>();
-        var converter = new ConverterService(root, queue::add);
+        Path project = lab.modelcore.checks.TestWorkspace.v3Project(root);
+        record Step(int completed, int total, String model) {}
+        var events = new java.util.concurrent.LinkedBlockingQueue<Object>();
+        var converter = new ConverterService(root, events::add);
         Path staging = root.resolve(".converter-java");
         var delivered = new java.util.concurrent.atomic.AtomicReference<ConverterService.Result>();
         try {
             converter.submit(staging, () -> {
-                var result = lab.modelcore.pack.PackBuilder.build(Path.of(".").toAbsolutePath().normalize(),
-                        staging, new lab.modelcore.pack.PackBuilder.Options(1, 900,
-                                java.time.Duration.ofSeconds(90), 256L << 20, null), null);
-                check(result.models().size() == 3 && result.outfits() == 2, "embedded Java builder");
-                Path fixture = staging;
-                Path invalid = Files.createDirectory(root.resolve(".mixed-generation"));
-                var valid = ArtifactStore.validate(fixture);
-                valid.checkUnchanged(fixture);
-                check(valid.details().size() == valid.catalog().size(), "real Java receipt and archive");
-                for (String name : ArtifactStore.ARTIFACTS)
-                    Files.copy(fixture.resolve(name), invalid.resolve(name), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-                Files.copy(fixture.resolve("build.json"), invalid.resolve("build.json"));
-                Files.writeString(invalid.resolve("models.tsv"), "# stale", java.nio.file.StandardOpenOption.APPEND);
                 try {
-                    ArtifactStore.validate(invalid);
-                    check(false, "mixed generations accepted");
-                } catch (java.io.IOException expected) { ++checks; }
-                return valid;
+                    return buildAndValidate(root, project, staging, (count, total, name) -> events.add(new Step(count, total, name)));
+                } catch (AssertionError failure) {
+                    // ExecutorService stores assertions in the submitted Future. Surface them to the test thread.
+                    events.add(failure);
+                    throw failure;
+                }
             }, delivered::set);
-            Runnable callback = queue.poll(20, java.util.concurrent.TimeUnit.SECONDS);
-            check(callback != null, "Java build callback scheduled");
-            callback.run();
-            check(delivered.get() != null && delivered.get().error() == null
-                    && delivered.get().build().details().size() == 3, "Java builder result passed strict artifact validation");
+            // Keep the original deadline across the entire build, validation and dispatch.
+            long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(20);
+            var models = new java.util.HashSet<String>();
+            while (true) {
+                Object event = events.poll(deadline - System.nanoTime(), java.util.concurrent.TimeUnit.NANOSECONDS);
+                if (event instanceof AssertionError failure) throw failure;
+                if (event instanceof Step step) {
+                    if (step.total() != 3 || step.completed() != models.size() + 1 || !models.add(step.model()))
+                        throw new AssertionError("Unexpected Java build progress " + step);
+                    continue;
+                }
+                check(event instanceof Runnable, "Java build callback scheduled after " + models);
+                ((Runnable) event).run();
+                break;
+            }
+            var result = delivered.get();
+            check(result != null && result.error() == null && result.build().details().size() == 3,
+                    "Java builder result passed strict artifact validation: " + (result == null ? "no callback" : result.error()));
+            check(models.equals(java.util.Set.of("courier","manta","lantern")), "all three V3 fixtures completed");
         } finally {
             converter.close();
         }

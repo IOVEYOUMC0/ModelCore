@@ -12,6 +12,7 @@ import net.kyori.adventure.text.ObjectComponent;
 import net.kyori.adventure.text.object.SpriteObjectContents;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import static lab.modelcore.checks.TestWorkspace.V3;
 import static lab.modelcore.compiler.Data.*;
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -19,7 +20,7 @@ class FrameArtifactTest {
     @TempDir Path root;
     private Path prepare(String file) throws Exception {
         Files.createDirectory(root.resolve("examples"));
-        Files.copy(Path.of(file),root.resolve(file));
+        Files.copy(V3.resolve(file),root.resolve(file));
         return Files.createDirectory(root.resolve("pack")).resolve("gallery.json");
     }
     private ArtifactStore.Build build(String name) throws Exception {
@@ -84,6 +85,17 @@ class FrameArtifactTest {
         var build=build("images");
         var api=new ModelCoreServiceImpl(build,null,null,null);
         assertEquals(2,api.modelsWith("text_image").size());
+        assertEquals(2,api.modelsWith("model_tooltip").size());
+        var options=lab.modelcore.api.ModelPreviewOptions.builder("a").build();
+        var fallback=net.kyori.adventure.text.Component.text("static");
+        var version=api.resourceVersion().orElseThrow();
+        for (var target:lab.modelcore.pack.PackTarget.values()) {
+            var result=api.tooltip(options,target.client(),version,fallback);
+            if (target.client().equals("26.3")) assertTrue(result.rendered());
+            else assertEquals(lab.modelcore.api.ModelTooltip.Status.UNSUPPORTED_CLIENT,result.status());
+        }
+        assertEquals(lab.modelcore.api.ModelTooltip.Status.PACK_NOT_LOADED,
+            api.tooltip(options,"26.3","expired",fallback).status());
         for(String id:List.of("a","b")) assertEquals("modelcore:item/"+id+".png",api.image(id).orElseThrow().file());
         for(String name:List.of(PackBuilder.PACK,PackBuilder.MODULE)) {
             try(var zip=new ZipFile(root.resolve("images").resolve(name).toFile())) {

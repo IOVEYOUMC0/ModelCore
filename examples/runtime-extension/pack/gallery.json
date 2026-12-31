@@ -1,0 +1,34 @@
+[
+  {
+    "id": "demo_rotor",
+    "name": "Signal rotor",
+    "file": "pack/rotor.geo.json",
+    "backend": "native",
+    "native_motion": true,
+    "animation": "spin",
+    "animation_import": "selected",
+    "animations": ["lift", "lower"],
+    "runtime_bones": ["rotor", "hinge", "tab"],
+    "runtime_locators": ["tip"],
+    "runtime_animation": {
+      "enabled": true,
+      "markers": {"spin": [{"id": "half_turn", "time": 1, "locator": "tip"}]}
+    },
+    "runtime_springs": {
+      "tab": {
+        "frequency": 3, "damping": 0.75, "weight": 1, "threshold": 0.01,
+        "influence": [1, 1, 1], "min": [-20, -20, -20], "max": [20, 20, 20],
+        "drive": [0, 0, 4]
+      }
+    }
+  },
+  {
+    "id": "demo_base",
+    "name": "Signal stand",
+    "file": "pack/base.geo.json",
+    "backend": "native",
+    "native_motion": true,
+    "animation": "pulse",
+    "runtime_bones": ["stand"]
+  }
+]

@@ -1,0 +1,118 @@
+{
+  "id": "trail_rover",
+  "name": "林野越野车",
+  "backend": "ray",
+  "world": {
+    "origin": [
+      0,
+      0,
+      0
+    ],
+    "scale": 1
+  },
+  "runtime_locators": [
+    "seat_driver",
+    "seat_passenger",
+    "seat_rear_left",
+    "seat_rear_right"
+  ],
+  "native_variant": "motion",
+  "menu_thumbnail": true,
+  "component_selection": true,
+  "visual_components": {
+    "panel": ["uuid:19ac68f9-9885-8a91-a68f-f76c4c442e6f", "uuid:adfa339d-199a-06b1-3026-c8ccd3344d69", "uuid:01ad992a-cfde-4591-a2c3-30421dd8bfdc"],
+    "handle": ["uuid:b5c2a604-07b5-5ee5-45b8-291ef68260ac", "uuid:ba149877-84a3-d973-575e-57a2594e842e"],
+    "glass": ["uuid:8b7bb61c-769c-bf01-bebc-7c024ab69269"],
+    "mirror": ["uuid:7a4a77a6-0a08-a5f8-bc5f-4ae619de94b6", "uuid:d9dd0552-e4d6-86de-5693-aeb26a39fabc"]
+  },
+  "menu_viewports": [
+    {"id":"fit","ping_pong":true,"padding":5},
+    {"id":"marker","ping_pong":true,"padding":5,"locator":true},
+    {"id":"accent","ping_pong":true,"padding":5,"outline_width":2,"color":"#31E7FF","tint":true,"dim":true},
+    {"id":"accent_marker","ping_pong":true,"padding":5,"outline_width":2,"color":"#31E7FF","tint":true,"dim":true,"locator":true},
+    {"id":"inset","x":2,"y":3,"width":86,"height":84,"clip":[2,4,2,4],"ping_pong":true,"padding":4,
+     "offset_y":2,"color":"#FF7955","outline_width":3,"background":"#142232","opacity":235}
+  ],
+  "component_groups": [
+    [
+      "rover_root"
+    ],
+    [
+      "door_l"
+    ],
+    [
+      "door_r"
+    ],
+    [
+      "interior"
+    ],
+    [
+      "wheel_fl"
+    ],
+    [
+      "wheel_fr"
+    ],
+    [
+      "wheel_rl"
+    ],
+    [
+      "wheel_rr"
+    ],
+    [
+      "bonnet"
+    ],
+    [
+      "roof"
+    ],
+    [
+      "tail_door"
+    ]
+  ],
+  "runtime_animation": {
+    "enabled": true
+  },
+  "runtime_bones": [
+    "rover_root",
+    "body",
+    "chassis",
+    "door_l",
+    "door_r",
+    "steer_l",
+    "steer_r",
+    "steering_wheel",
+    "wheel_fl",
+    "wheel_fr",
+    "wheel_rl",
+    "wheel_rr",
+    "interior",
+    "bonnet",
+    "tail_door",
+    "roof"
+  ],
+  "geometry_lod": {
+    "enabled": true,
+    "hysteresis": 2,
+    "levels": [
+      {
+        "distance": 24,
+        "exclude": [
+          "field_gear",
+          "engine_bay",
+          "wiper_l",
+          "wiper_r"
+        ]
+      }
+    ]
+  },
+  "import_clips": [
+    "idle",
+    "drive",
+    "wheel_left",
+    "wheel_right",
+    "door_left",
+    "door_right"
+  ],
+  "yaw": 292.5,
+  "pitch": 20,
+  "spin": 0
+}

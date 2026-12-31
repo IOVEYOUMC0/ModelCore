@@ -3,6 +3,7 @@ package lab.modelcore;
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.UUID;
 import org.bukkit.Location;
@@ -25,9 +26,55 @@ class VanillaPackets implements DisplayPackets {
 
     private final MethodHandle allocate, send, spawn, metadata, itemCopy, remove, bundle;
     private final MethodHandle position, rotation, positionRotation, absolute;
+    private final LinearDeltas deltas;
     private final MethodHandle[] values = new MethodHandle[Integer.bitCount(INITIAL | START)];
     private final Object start, context;
     private final PoseFields poses = new PoseFields();
+    private Passengers passengers;
+
+    // The public constructor takes a real entity. Decode the two protocol fields
+    // with the server's codec once per model, never allocate a carrier entity.
+    private static final class Passengers {
+        private final MethodHandle allocate, wrap, vehicle, riders, decode, release;
+
+        Passengers() throws ReflectiveOperationException {
+            var raw = Class.forName("io.netty.buffer.ByteBuf");
+            var buf = Class.forName("net.minecraft.network.FriendlyByteBuf");
+            allocate = LOOKUP.findStatic(Class.forName("io.netty.buffer.Unpooled"), "buffer", methodType(raw, int.class));
+            wrap = LOOKUP.findConstructor(buf, methodType(void.class, raw));
+            vehicle = LOOKUP.findVirtual(buf, "writeVarInt", methodType(buf, int.class));
+            riders = LOOKUP.findVirtual(buf, "writeVarIntArray", methodType(buf, int[].class));
+            release = LOOKUP.findVirtual(raw, "release", methodType(boolean.class));
+            var packet = Class.forName(GAME + "ClientboundSetPassengersPacket");
+            var decoder = Class.forName("net.minecraft.network.codec.StreamDecoder");
+            decode = LOOKUP.findVirtual(decoder, "decode", methodType(Object.class, Object.class))
+                .bindTo(packet.getField("STREAM_CODEC").get(null));
+        }
+
+        Object create(int[] ids) throws Throwable {
+            Object raw = allocate.invoke(5 * (ids.length + 1));
+            try {
+                Object buf = wrap.invoke(raw);
+                vehicle.invoke(buf, ids[0]);
+                riders.invoke(buf, java.util.Arrays.copyOfRange(ids, 1, ids.length));
+                return decode.invokeExact(buf);
+            } finally { release.invoke(raw); }
+        }
+    }
+
+    void enableSharedMovement() throws ReflectiveOperationException {
+        var codec = new Passengers();
+        // Probe the optional codec before any model relies on it.
+        try { codec.create(new int[]{1, 2}); }
+        catch (Throwable error) { throw failure(error); }
+        passengers = codec;
+    }
+
+    @Override public Object passengers(int[] ids) {
+        if (passengers == null) return null;
+        try { return passengers.create(ids); }
+        catch (Throwable error) { throw failure(error); }
+    }
 
     /** Shared Native targets are immutable. A collision only costs one extra encode.
      * No entity IDs, item stacks, players, mutable lists or connection state are cached. */
@@ -63,7 +110,32 @@ class VanillaPackets implements DisplayPackets {
         }
     }
 
-    @Override public void endFrame() { poses.clear(); }
+    // Since 26.3 each movement packet wraps three shorts in a VecDelta.Linear
+    // record. All the parts of one moving model use the same delta. Only share
+    // the immutable record, never the packet containing the individual ID/angles.
+    static final class LinearDeltas {
+        private final MethodHandle create;
+        private short x, y, z;
+        private Object last;
+
+        LinearDeltas(MethodHandle create) { this.create = create; }
+
+        Object get(short dx, short dy, short dz) throws Throwable {
+            if (last == null || x != dx || y != dy || z != dz) {
+                last = create.invokeExact(dx, dy, dz);
+                x = dx;
+                y = dy;
+                z = dz;
+            }
+            return last;
+        }
+        void clear() { last = null; }
+    }
+
+    @Override public void endFrame() {
+        poses.clear();
+        if (deltas != null) deltas.clear();
+    }
 
     VanillaPackets() throws ReflectiveOperationException {
         var level = Class.forName("net.minecraft.server.level.ServerLevel");
@@ -127,15 +199,16 @@ class VanillaPackets implements DisplayPackets {
         try { delta = Class.forName(GAME + "VecDelta"); }
         catch (ClassNotFoundException legacy) { delta = null; }
         if (delta == null) {
+            deltas = null;
             position = packet("MoveEntityPacket$Pos", int.class, short.class, short.class, short.class, boolean.class);
             positionRotation = packet("MoveEntityPacket$PosRot", int.class, short.class, short.class, short.class,
                 byte.class, byte.class, boolean.class);
         } else {
-            var linear = constructor(GAME + "VecDelta$Linear", short.class, short.class, short.class)
-                .asType(methodType(delta, short.class, short.class, short.class));
-            position = collectArguments(packet("MoveEntityPacket$Pos", int.class, delta, boolean.class), 1, linear);
-            positionRotation = collectArguments(packet("MoveEntityPacket$PosRot", int.class, delta,
-                byte.class, byte.class, boolean.class), 1, linear);
+            deltas = new LinearDeltas(constructor(GAME + "VecDelta$Linear", short.class, short.class, short.class));
+            position = packet("MoveEntityPacket$Pos", int.class, delta, boolean.class)
+                .asType(methodType(Object.class, int.class, Object.class, boolean.class));
+            positionRotation = packet("MoveEntityPacket$PosRot", int.class, delta, byte.class, byte.class, boolean.class)
+                .asType(methodType(Object.class, int.class, Object.class, byte.class, byte.class, boolean.class));
         }
         absolute = absolute(vector, zero, delta != null);
     }
@@ -249,6 +322,11 @@ class VanillaPackets implements DisplayPackets {
         if (!pos && !rot) throw new IllegalArgumentException("Empty display move");
         try {
             if (!pos) return rotation.invokeExact(id, yaw, pitch, false);
+            if (deltas != null) {
+                Object delta = deltas.get(dx, dy, dz);
+                if (!rot) return position.invokeExact(id, delta, false);
+                return positionRotation.invokeExact(id, delta, yaw, pitch, false);
+            }
             if (!rot) return position.invokeExact(id, dx, dy, dz, false);
             return positionRotation.invokeExact(id, dx, dy, dz, yaw, pitch, false);
         } catch (Throwable error) { throw failure(error); }
@@ -262,8 +340,17 @@ class VanillaPackets implements DisplayPackets {
     @Override public Object bundle(List<Object> packets) {
         if (packets.size() == 1) return packets.getFirst();
         if (packets.isEmpty() || packets.size() > 4096) throw new IllegalArgumentException("Display bundle size " + packets.size());
-        try { return bundle.invokeExact((Iterable<?>) List.copyOf(packets)); }
+        try { return bundle.invokeExact((Iterable<?>) snapshot(packets)); }
         catch (Throwable error) { throw failure(error); }
+    }
+
+    // Large batches come from the reusable ArrayList in PacketDisplays. On
+    // Java 21/25 List.copyOf first calls toArray and then copies the array again.
+    static List<Object> snapshot(List<Object> packets) {
+        if (packets.size() < 16) return List.copyOf(packets);
+        var copy = new ArrayList<>(packets);
+        if (copy.contains(null)) throw new NullPointerException("Null display packet");
+        return Collections.unmodifiableList(copy);
     }
 
     @Override public void send(Player viewer, Object packet) {

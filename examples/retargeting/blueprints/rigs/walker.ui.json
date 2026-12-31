@@ -1,0 +1,19 @@
+{
+  "backend": "native",
+  "native_motion": true,
+  "runtime_bones": [
+    "hips",
+    "head",
+    "arm_l",
+    "arm_r",
+    "leg_l",
+    "leg_r",
+    "foot_l",
+    "grip"
+  ],
+  "animation": "idle",
+  "animations": [
+    "walk",
+    "raise_arm"
+  ]
+}

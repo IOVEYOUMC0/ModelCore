@@ -1,0 +1,64 @@
+# Restart to change the world display transport.
+# auto: CraftEngine packets, then Paper packets, then Bukkit on incompatible servers.
+# packet: require packets, using CraftEngine when available. bukkit: force real entities.
+display-transport: auto
+
+# Packet displays only. Both distance filters default to off. Values are in blocks.
+# A model is tested at its origin. Leave room for large or offset models.
+network:
+  # Quality uses Ray when available. Performance prefers Native private previews and static gallery cards.
+  # Compatibility requires Native in the world and thumbnails or plain text in the GUI.
+  render-mode: quality  # quality, performance, compatibility
+  player-render-mode: true  # /mcore render, scoped to the current connection
+  # Soft cap on consecutive messages for the same audience. A model update stays atomic.
+  bundle-size: 2048        # 1..4096
+  max-distance: 0          # 0..4096, spherical radius
+  max-vertical-distance: 0 # 0..4096, independent height limit
+  hysteresis: 2            # 0..64, extra range for already visible groups
+
+# Optional named packet limits. Omitted values inherit network above.
+# Reload with /mcore admin modules reload on Paper. Use each physical ID in one list only.
+# render-profiles:
+#   furniture:
+#     models: [tide_coffer]
+#     max-distance: 64
+#     max-vertical-distance: 32
+#     hysteresis: 4
+#   companion:
+#     models: [post_fox]
+#     max-distance: 40
+#     max-vertical-distance: 20
+#     hysteresis: 3
+#   decoration: {max-distance: 24, max-vertical-distance: 12, hysteresis: 2}
+#   vehicle:
+#     models: [trail_rover]
+#     max-distance: 96
+#     max-vertical-distance: 48
+#     hysteresis: 6
+
+# Configuration for the optional public plugin API.
+api:
+  # Maximum display parts (virtual or physical) owned by one external plugin through
+  # ModelCoreService.place(...). Entities removed with WorldDisplay.remove(),
+  # ModelCoreService.clear(plugin), or automatically when the plugin disables do
+  # not count toward the limit.
+  max-displays-per-plugin: 256
+  max-displays-total: 1024
+  # Fall back to no frustum culling above this extent in blocks.
+  max-culling-extent: 128
+
+native-motion:
+  # Experimental on Minecraft 26.3 with matching clients and Paper packets.
+  # Carry moving Native parts on their first display. Restart after changes.
+  shared-movement: false
+  # Opt-in grouped vanilla items. These limits also respect the API entity caps above.
+  max-entities-per-model: 64
+  max-entities-total: 256
+  updates-per-second: 10
+  # Half frequency beyond half this distance. Suspend when no ready viewer is in range.
+  distance: 48
+  # LOD hysteresis in blocks. Must be less than a quarter of distance.
+  hysteresis: 2
+  # Optional extra throttling for slow, small motions. Zero disables it.
+  adaptive-error-mrad: 0
+  max-interval: 8

@@ -8,6 +8,7 @@ import lab.modelcore.pack.PackBuilder;
 import lab.modelcore.pack.PackTarget;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import static lab.modelcore.checks.TestWorkspace.V3;
 import static org.junit.jupiter.api.Assertions.*;
 
 class NativeTargetTest {
@@ -39,7 +40,7 @@ class NativeTargetTest {
 
     @Test void serverMustMatchTheConfiguredTargetAndLoadedArchive() throws Exception {
         var models=Files.createDirectory(root.resolve("models"));
-        Files.copy(Path.of("examples/manta.bbmodel"),models.resolve("one.bbmodel"));
+        Files.copy(V3.resolve("examples/manta.bbmodel"),models.resolve("one.bbmodel"));
         Files.writeString(models.resolve("one.ui.json"),"""
                 {"backend":"native","native_motion":true,"animation":"idle"}
                 """);

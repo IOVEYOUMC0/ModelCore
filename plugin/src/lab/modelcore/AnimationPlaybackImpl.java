@@ -83,7 +83,8 @@ final class AnimationPlaybackImpl implements AnimationPlayback {
     }
 
     @Override public double progress() {
-        return snapshot().progress();
+        check();
+        return PlaybackMath.progress(animation,state,startedAt,world.getGameTime());
     }
 
     @Override public double durationSeconds() {
@@ -95,7 +96,11 @@ final class AnimationPlaybackImpl implements AnimationPlayback {
     }
 
     @Override public ItemStack itemStack() {
-        return WorldPreview.item(source, WorldTag.decode(carrier().rgb()));
+        return itemStack(WorldPreview::item);
+    }
+
+    ItemStack itemStack(java.util.function.BiFunction<Catalog.Model,WorldTag,ItemStack> items) {
+        return items.apply(source, WorldTag.decode(carrier().rgb()));
     }
 
     @Override public long nextUpdateTick() { return carrier().nextUpdateTick(); }

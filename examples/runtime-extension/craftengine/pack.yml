@@ -1,0 +1,5 @@
+namespace: demo
+author: ModelCore
+version: "1.0"
+description: ModelCore optional furniture examples
+enable: true

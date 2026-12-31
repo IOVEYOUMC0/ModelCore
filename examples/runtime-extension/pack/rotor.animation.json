@@ -1,0 +1,14 @@
+{
+  "format_version": "1.8.0",
+  "animations": {
+    "spin": {
+      "loop": true, "animation_length": 2,
+      "bones": {
+        "rotor": {"rotation": {"0": [0, 0, 0], "0.5": [0, 90, 0], "1": [0, 180, 0], "1.5": [0, 270, 0], "2": [0, 360, 0]}},
+        "hinge": {"position": {"0": [0, 0, 0], "1": [0, 1, 0], "2": [0, 0, 0]}}
+      }
+    },
+    "lift": {"animation_length": 1, "bones": {"hinge": {"rotation": [0, 0, 45]}}},
+    "lower": {"animation_length": 1, "bones": {"hinge": {"rotation": [0, 0, -15]}}}
+  }
+}

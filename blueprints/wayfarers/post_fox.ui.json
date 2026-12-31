@@ -1,0 +1,32 @@
+{
+  "id": "post_fox",
+  "name": "松林邮差狐",
+  "accent": "b3673f",
+  "yaw": 37,
+  "pitch": 15,
+  "spin": 0,
+  "window": 0.1,
+  "tolerance": 0.005,
+  "native_variant": "motion",
+  "world": {
+    "origin": [
+      0,
+      0,
+      0
+    ],
+    "scale": 1
+  },
+  "import_clips": [
+    "idle",
+    "walk",
+    "sniff"
+  ],
+  "runtime_bones": [
+    "head",
+    "tail"
+  ],
+  "runtime_locators": [
+    "muzzle_tip",
+    "mail_hook"
+  ]
+}

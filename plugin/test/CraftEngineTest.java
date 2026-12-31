@@ -173,6 +173,11 @@ public final class CraftEngineTest {
             CraftEngineShaders.register(folder, Logger.getAnonymousLogger());
             check(false, "registered twice");
         } catch (RuntimeException expected) { ++cases; }
+        // CraftEngine can retain a workflow object after the ModelCore plugin has stopped.
+        shaders.close();
+        Run closed = run(plain, LOAD, "validate", ours);
+        check(closed.error != null && closed.error.getMessage().contains("已停用")
+            && closed.files.keySet().stream().noneMatch(n -> n.startsWith(OURS)), closed);
     }
 
     /** The optimize step may repack pictures. Data textures have to keep every value, even below full transparency. */

@@ -1,0 +1,14 @@
+[
+  {
+    "id": "dial",
+    "name": "Signal dial",
+    "file": "pack/dial.geo.json",
+    "backend": "native",
+    "native_motion": true,
+    "animation_import": "selected",
+    "animation": "spin2",
+    "animations": ["spin3", "spin5", "sweep2", "sweep3"],
+    "runtime_bones": ["pointer"],
+    "runtime_locators": ["tip"]
+  }
+]

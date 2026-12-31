@@ -123,15 +123,28 @@ configure([project(':modelcore-composer'),project(':modelcore-api')]) {
     }
 }
 project(':modelcore-plugin') {
-    test { systemProperty 'modelcore.paperBaseline', paperBaseline }
+    test {
+        systemProperty 'modelcore.paperBaseline', paperBaseline
+        inputs.files(rootProject.fileTree('docs/examples'))
+        systemProperty 'modelcore.fullBenchmark', providers.gradleProperty('fullBenchmark').getOrElse('false')
+        // Only the four public pairs are test inputs. The rest of blueprints/ is private.
+        ['brass_skiff', 'post_fox', 'tide_coffer', 'trail_rover'].each { id ->
+            inputs.files(rootProject.file("blueprints/wayfarers/${id}.bbmodel"),
+                         rootProject.file("blueprints/wayfarers/${id}.ui.json"))
+        }
+    }
     sourceSets.main.java.exclude 'lab/modelcore/api/**'
-    sourceSets { stubs { java.srcDirs = ['stubs'] } }
+    sourceSets { stubs { java.srcDirs = ['stubs']; java.exclude 'net/momirealms/craftengine/core/**' } }
     dependencies {
         implementation project(':modelcore-api')
         implementation project(':modelcore-pack')
         compileOnly paper(project)
         testImplementation paper(project)
         stubsCompileOnly paper(project)
+        // Furniture and ModelProvider compile against the real, optional CE API.
+        // Only the legacy Bukkit workflow event still needs a local signature.
+        compileOnly('net.momirealms:craft-engine-core:26.12') { transitive = false }
+        compileOnly('net.momirealms:craft-engine-bukkit:26.12') { transitive = false }
         compileOnly sourceSets.stubs.output
     }
     repositories {
@@ -144,10 +157,11 @@ project(':modelcore-plugin') {
         testImplementation project(':modelcore-composer').sourceSets.test.output
         testImplementation 'net.momirealms:craft-engine-core:26.12'
         testRuntimeOnly 'net.momirealms:craft-engine-bukkit:26.12'
-        testRuntimeOnly 'com.google.jimfs:jimfs:1.3.1'
+        testImplementation 'com.google.jimfs:jimfs:1.3.1'
     }
     processResources {
         from('src') { include '*.yml' }
+        from('src') { include 'messages/*.yml', 'settings/*.yml' }
         if (java21Paper) filesMatching('plugin.yml') {
             // Build against 1.21.11 for the optional UI. Native worlds also run without Dialog.
             filter { line -> line.startsWith('api-version:') ? "api-version: '1.21.5'" : line }
@@ -156,6 +170,28 @@ project(':modelcore-plugin') {
     jar {
         archiveFileName = 'ModelCore.jar'
         if (java21Paper) manifest { attributes 'paperweight-mappings-namespace': 'mojang' }
+    }
+    // Opt-in laboratory artifact. Do not alter processResources, assemble, or the release jar.
+    def releaseJar = tasks.named('jar', Jar)
+    tasks.register('foliaTestJar', Jar) {
+        group = 'verification'
+        description = 'Create the explicitly restricted Folia integration-test plugin.'
+        dependsOn releaseJar
+        archiveFileName = 'ModelCore-Folia-test.jar'
+        destinationDirectory = layout.buildDirectory.dir('folia-test')
+        if (java21Paper) manifest { attributes 'paperweight-mappings-namespace': 'mojang' }
+        from({ zipTree(releaseJar.get().archiveFile.get().asFile) }) {
+            exclude 'META-INF/MANIFEST.MF'
+            filesMatching('plugin.yml') {
+                filter { line -> line.startsWith('name:') ? line + "\nfolia-supported: true" : line }
+            }
+        }
+        doLast {
+            def descriptor = { file -> zipTree(file).matching { include 'plugin.yml' }.singleFile.getText('UTF-8') }
+            if (descriptor(releaseJar.get().archiveFile.get().asFile).contains('folia-supported:') ||
+                    !descriptor(archiveFile.get().asFile).contains('folia-supported: true'))
+                throw new GradleException('Folia test descriptor isolation failed')
+        }
     }
 }
 

@@ -1,0 +1,16 @@
+{
+  "backend": "native",
+  "native_motion": true,
+  "runtime_bones": [
+    "Pelvis",
+    "Face",
+    "Left",
+    "Right",
+    "LegL",
+    "LegR",
+    "ShoeL",
+    "Tool",
+    "Hat"
+  ],
+  "animation": "idle"
+}

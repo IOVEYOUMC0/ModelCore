@@ -83,6 +83,16 @@ final class ItemCommand {
             error(sender, "没有找到在线玩家 " + args[1] + "。");
             return true;
         }
+        if (RuntimeThreads.REGIONS && !Bukkit.isOwnedByCurrentRegion(player)) {
+            if (!(sender instanceof org.bukkit.command.ConsoleCommandSender)) {
+                error(sender, "无法跨区域同步核验发放权限。请由控制台执行 item give。");
+                return true;
+            }
+            if (!RuntimeThreads.later(runtime.plugin(), player, () ->
+                giveStack(sender, player, args[2], args.length > 3 ? args[3] : null,
+                    args.length > 4 ? args[4] : null))) error(sender, "玩家已离线，无法发放物品。");
+            return true;
+        }
         return giveStack(sender, player, args[2], args.length > 3 ? args[3] : null,
             args.length > 4 ? args[4] : null);
     }

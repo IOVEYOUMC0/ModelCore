@@ -28,12 +28,12 @@ public final class CatalogTest {
         try {
             List<String> notes = new ArrayList<>();
             Catalog c = Catalog.load(file, notes::add);
-            check(c.size() == 3 && notes.isEmpty());
-            check(c.ids().equals(List.of("courier", "manta", "lantern")));
-            check(c.get(0).sprite().equals(Key.key("modelcore:item/courier")) && c.get(1).name().equals("星潮鳐")
-                && c.get(2).itemModel().equals(Key.key("modelcore:lantern")));
-            check(c.step(0,-1) == 2 && c.step(2,1) == 0 && c.get(-1).id().equals("lantern"));
-            check(c.find("Manta") == 1 && c.find("unknown") == -1 && c.counter(2).equals("3 / 3"));
+            check(c.size() == 4 && notes.isEmpty());
+            check(c.ids().equals(List.of("brass_skiff", "post_fox", "tide_coffer", "trail_rover")));
+            check(c.get(0).sprite().equals(Key.key("modelcore:item/brass_skiff")) && c.get(1).name().equals("松林邮差狐")
+                && c.get(2).itemModel().equals(Key.key("modelcore:tide_coffer")));
+            check(c.step(0,-1) == 3 && c.step(3,1) == 0 && c.get(-1).id().equals("trail_rover"));
+            check(c.find("Post_Fox") == 1 && c.find("unknown") == -1 && c.counter(2).equals("3 / 4"));
 
             c = load(file, "\uFEFFa-1\t晴空\tmodelcore:item/a-1\r\n# comment\r\n\nB.2\t一二三四五六七八九十\tmodelcore:item/b.2\r\n" +
                 "bad\tcolumn\nfoo\t\tmodelcore:item/foo\nY\t坏贴图\tmodelcore:font/y\nrepeat\t重复贴图\tmodelcore:item/a-1\n" +
@@ -52,7 +52,7 @@ public final class CatalogTest {
             check(c.step(0, 1) == 0 && c.step(0, -1) == 0);
             Files.writeString(file, "one\t甲\tE100\n");
             notes.clear();
-            check(Catalog.load(file, notes::add).size() == 3 && notes.size() == 2 && notes.get(1).contains("内置模型清单"));
+            check(Catalog.load(file, notes::add).size() == 4 && notes.size() == 2 && notes.get(1).contains("内置模型清单"));
 
             c = load(file, "walker\t行者\tmodelcore:item/walker\tidle, walk ,,animation.run fast\t2.5\n" +
                 "plain\t空列\tmodelcore:item/plain\t \t\nno\t零高\tmodelcore:item/no\tidle\t0\n" +
@@ -78,9 +78,9 @@ public final class CatalogTest {
             check(c.size() == 500 && c.find("m499") == 499 && GridLayout.pages(c.size()) == 84);
 
             Files.writeString(file, "# blank\n");
-            check(Catalog.load(file, notes::add).size() == 3);
+            check(Catalog.load(file, notes::add).size() == 4);
             Files.write(file, new byte[]{(byte) 0x80});
-            check(Catalog.load(file, notes::add).size() == 3);
+            check(Catalog.load(file, notes::add).size() == 4);
             System.out.println(cases + " catalog checks passed");
         } finally {
             Files.deleteIfExists(file);

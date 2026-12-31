@@ -1,0 +1,5 @@
+namespace: demo
+author: ModelCore
+version: "1.0"
+description: Optional ModelCore inlay texture and full cube example
+enable: true

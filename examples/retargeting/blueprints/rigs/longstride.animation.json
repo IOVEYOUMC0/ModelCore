@@ -1,0 +1,29 @@
+{
+  "animations": {
+    "idle": {
+      "animation_length": 1,
+      "loop": true,
+      "bones": {
+        "Face": {
+          "rotation": {
+            "0": [
+              0,
+              0,
+              0
+            ],
+            "0.5": [
+              0,
+              8,
+              0
+            ],
+            "1": [
+              0,
+              0,
+              0
+            ]
+          }
+        }
+      }
+    }
+  }
+}

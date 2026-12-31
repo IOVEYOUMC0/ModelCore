@@ -1,0 +1,288 @@
+{
+  "animations": {
+    "idle": {
+      "animation_length": 1,
+      "loop": true,
+      "bones": {
+        "body": {
+          "position": [
+            0,
+            0,
+            0
+          ]
+        }
+      }
+    },
+    "walk": {
+      "animation_length": 1,
+      "loop": true,
+      "bones": {
+        "left_leg": {
+          "rotation": {
+            "0": [
+              0,
+              0,
+              0
+            ],
+            "1": [
+              0,
+              0,
+              0
+            ],
+            "0.25": [
+              30,
+              0,
+              0
+            ],
+            "0.5": [
+              0,
+              0,
+              0
+            ],
+            "0.75": [
+              -30,
+              0,
+              0
+            ]
+          }
+        },
+        "right_leg": {
+          "rotation": {
+            "0": [
+              0,
+              0,
+              0
+            ],
+            "1": [
+              0,
+              0,
+              0
+            ],
+            "0.25": [
+              -30,
+              0,
+              0
+            ],
+            "0.5": [
+              0,
+              0,
+              0
+            ],
+            "0.75": [
+              30,
+              0,
+              0
+            ]
+          }
+        }
+      },
+      "blend_weight": "math.clamp(q.ground_speed * 10, 0, 1)"
+    },
+    "run": {
+      "animation_length": 1,
+      "loop": true,
+      "bones": {
+        "left_leg": {
+          "rotation": {
+            "0": [
+              0,
+              0,
+              0
+            ],
+            "1": [
+              0,
+              0,
+              0
+            ],
+            "0.25": [
+              50,
+              0,
+              0
+            ],
+            "0.5": [
+              0,
+              0,
+              0
+            ],
+            "0.75": [
+              -50,
+              0,
+              0
+            ]
+          }
+        },
+        "right_leg": {
+          "rotation": {
+            "0": [
+              0,
+              0,
+              0
+            ],
+            "1": [
+              0,
+              0,
+              0
+            ],
+            "0.25": [
+              -50,
+              0,
+              0
+            ],
+            "0.5": [
+              0,
+              0,
+              0
+            ],
+            "0.75": [
+              50,
+              0,
+              0
+            ]
+          }
+        }
+      }
+    },
+    "attack": {
+      "animation_length": 0.5,
+      "loop": false,
+      "bones": {
+        "hand": {
+          "position": {
+            "0": [
+              0,
+              0,
+              0
+            ],
+            "0.5": [
+              -5,
+              0,
+              0
+            ]
+          }
+        },
+        "right_arm": {
+          "rotation": [
+            0,
+            0,
+            "v.tilt"
+          ]
+        }
+      },
+      "sound_effects": {
+        "0.2": {
+          "effect": "swing"
+        }
+      },
+      "particle_effects": {
+        "0.45": {
+          "effect": "spark",
+          "locator": "weapon_tip"
+        }
+      }
+    },
+    "hurt": {
+      "animation_length": 0.25,
+      "loop": false,
+      "bones": {
+        "right_arm": {
+          "rotation": [
+            0,
+            0,
+            -25
+          ]
+        }
+      }
+    },
+    "death": {
+      "animation_length": 0.5,
+      "loop": false,
+      "bones": {
+        "root": {
+          "rotation": {
+            "0": [
+              0,
+              0,
+              0
+            ],
+            "0.5": [
+              0,
+              0,
+              90
+            ]
+          }
+        }
+      }
+    },
+    "breath": {
+      "animation_length": 1,
+      "loop": true,
+      "bones": {
+        "body": {
+          "position": {
+            "0": [
+              0,
+              0,
+              0
+            ],
+            "1": [
+              0,
+              0,
+              0
+            ],
+            "0.5": [
+              0,
+              0.2,
+              0
+            ]
+          }
+        },
+        "head": {
+          "rotation": [
+            0,
+            0,
+            "query.health / query.max_health * 40 + variable.offset"
+          ]
+        }
+      }
+    },
+    "jump": {
+      "animation_length": 1,
+      "loop": true,
+      "bones": {
+        "body": {
+          "rotation": [
+            0,
+            0,
+            8
+          ]
+        }
+      }
+    },
+    "fall": {
+      "animation_length": 1,
+      "loop": true,
+      "bones": {
+        "body": {
+          "rotation": [
+            0,
+            0,
+            -8
+          ]
+        }
+      }
+    },
+    "swim": {
+      "animation_length": 1,
+      "loop": true,
+      "bones": {
+        "body": {
+          "rotation": [
+            45,
+            0,
+            0
+          ]
+        }
+      }
+    }
+  }
+}

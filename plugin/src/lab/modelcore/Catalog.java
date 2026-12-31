@@ -67,9 +67,12 @@ final class Catalog {
     private static final String FOLDER = "item/";
     private static final String OUTFIT = "#outfit\t";
     private static final List<Model> DEFAULTS = List.of(
-        builtin("courier", "铜翼信使"), builtin("manta", "星潮鳐"), builtin("lantern", "暖光提灯"));
+        builtin("brass_skiff", "晴空邮艇"), builtin("post_fox", "松林邮差狐"), builtin("tide_coffer", "潮汐秘匣"),
+        builtin("trail_rover", "林野越野车"));
     private static final Outfit SKIN = new Outfit("none", "原皮肤", 0);
     private final java.util.Map<String, Integer> index;
+    // Preserve numeric indices until the next publication.
+    private volatile Set<String> withdrawn=Set.of();
     private final List<Model> models;
     private final List<Outfit> outfits;
 
@@ -92,7 +95,9 @@ final class Catalog {
         if (details.isEmpty()) return this; // Legacy manual catalogs have no capabilities report.
         return new Catalog(models.stream().filter(model -> {
             var info = details.get(model.id());
-            return info != null && info.capabilities().contains("gui");
+            return info != null && info.capabilities().contains("gui")
+                && (!info.capabilities().contains("clip_page")
+                    || info.capabilities().contains("clip_page_primary"));
         }).toList(), outfits);
     }
 
@@ -247,5 +252,20 @@ final class Catalog {
     int step(int index, int delta) { return Math.floorMod(index + delta, size()); }
     String counter(int index) { return (step(index, 0) + 1) + " / " + size(); }
     List<String> ids() { return models.stream().map(Model::id).toList(); }
-    int find(String id) { return id == null ? -1 : index.getOrDefault(id.toLowerCase(Locale.ROOT), -1); }
+    static String physical(String id) {
+        String key=id.toLowerCase(Locale.ROOT);
+        if(key.indexOf(':')<0) return key;
+        return key.matches("[a-z0-9_-]{1,32}:[a-z0-9_.-]{1,64}")?key.replace(":","__"):key;
+    }
+    void withdraw(Set<String> ids) {
+        var blocked=new HashSet<>(withdrawn);
+        blocked.addAll(ids);
+        withdrawn=Set.copyOf(blocked);
+    }
+    boolean filtered() { return !withdrawn.isEmpty(); }
+    int find(String id) {
+        if(id==null) return -1;
+        var key=physical(id);
+        return withdrawn.contains(key)?-1:index.getOrDefault(key,-1);
+    }
 }

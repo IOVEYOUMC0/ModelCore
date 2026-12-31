@@ -39,7 +39,8 @@ final class CraftEngineShaders implements Listener {
     private PackWorkflowType<Step> type;
     /** The pack of the last run and what has to be in it. Other workflows may write packs without us. */
     private record Written(Path pack, Composer composer) { }
-    private volatile Written last;
+    private Written last;
+    private boolean closed;
     private volatile java.util.function.Supplier<Module> source = () -> null;
 
     void source(java.util.function.Supplier<Module> source) { this.source = source; }
@@ -93,9 +94,10 @@ final class CraftEngineShaders implements Listener {
     }
 
     private synchronized void compose(Path pack, Conflict conflict, List<String> adapters, String libraries) throws IOException {
+        if (closed) throw new IOException(STEP + " 不可用，ModelCore 已停用");
         last = null;
         Module built = source.get();
-        if (built == null) built = Module.open(inside(MODULE));
+        if (built == null) built = Module.open(ModelCoreStorage.manualFolder(folder).resolve(MODULE));
         if (built.nativeOnly()) {
             log.info("ModelCore 纯 Native 制品不包含核心着色器，跳过 CraftEngine 合成");
             return;
@@ -127,6 +129,8 @@ final class CraftEngineShaders implements Listener {
     }
 
     synchronized void close() {
+        closed = true;
+        last = null;
         source = () -> null;
         for (Shaderc compiler : compilers.values()) try {
             compiler.close();
@@ -139,7 +143,7 @@ final class CraftEngineShaders implements Listener {
     /** Later steps can undo the work, for instance "validate" writes pack.mcmeta anew. */
     @EventHandler public void done(AsyncResourcePackGenerateEvent event) { inspect(event.resourcePackFolder()); }
 
-    void inspect(Path pack) {
+    synchronized void inspect(Path pack) {
         Written written = last;
         if (written == null || !written.pack.equals(pack)) return;
         last = null;

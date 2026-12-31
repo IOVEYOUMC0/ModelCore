@@ -19,8 +19,8 @@ public final class ExtensionApiTest {
         check(java.util.Arrays.stream(ModelCoreService.class.getMethods())
             .anyMatch(method -> method.getName().equals("renderItem")), "render item API");
         check(service.models().size() == catalog.size(), "catalog snapshot");
-        check(service.model("COURIER").orElseThrow().itemModel().equals("modelcore:courier"), "case-insensitive lookup");
-        check(service.image("COURIER").orElseThrow().placeholder().equals("<image:modelcore:item/courier>"),
+        check(service.model("BRASS_SKIFF").orElseThrow().itemModel().equals("modelcore:brass_skiff"), "case-insensitive lookup");
+        check(service.image("BRASS_SKIFF").orElseThrow().placeholder().equals("<image:modelcore:item/brass_skiff>"),
             "model image lookup");
         check(service.image("missing").isEmpty(), "missing model image");
         check(service.model("missing").isEmpty(), "missing model");
@@ -29,14 +29,14 @@ public final class ExtensionApiTest {
             "test","1.0",5,List.of(box));
         var nativeInfo = new lab.modelcore.api.ModelDetails("native",java.util.Set.of("native_motion","world"),box,
             "test","1.0",5,List.of(box));
-        var previews=catalog.previews(java.util.Map.of("courier",nativeInfo,"manta",info,"lantern",info));
-        check(previews.ids().equals(List.of("manta","lantern")) && previews.find("manta")==0 &&
-            previews.get(-1).id().equals("lantern"), "GUI indices use a filtered catalog");
-        check(catalog.previews(java.util.Map.of("courier",nativeInfo)).size()==0, "world-only catalog");
+        var previews=catalog.previews(java.util.Map.of("brass_skiff",nativeInfo,"post_fox",info,"tide_coffer",info));
+        check(previews.ids().equals(List.of("post_fox","tide_coffer")) && previews.find("post_fox")==0 &&
+            previews.get(-1).id().equals("tide_coffer"), "GUI indices use a filtered catalog");
+        check(catalog.previews(java.util.Map.of("brass_skiff",nativeInfo)).size()==0, "world-only catalog");
         check(catalog.previews(java.util.Map.of())==catalog, "manual catalog keeps legacy preview");
-        check(service.modelsWith("native_motion").isEmpty() && service.nativeMotion("courier").isEmpty(),
+        check(service.modelsWith("native_motion").isEmpty() && service.nativeMotion("brass_skiff").isEmpty(),
             "legacy catalog has no Native rig");
-        check(service.nativeSampler("manta").isEmpty(),"legacy catalog has no Native samples");
+        check(service.nativeSampler("post_fox").isEmpty(),"legacy catalog has no Native samples");
         var near=NativeDisplays.Band.NEAR;
         var far=NativeDisplays.Band.FAR;
         var asleep=NativeDisplays.Band.ASLEEP;
@@ -86,6 +86,18 @@ public final class ExtensionApiTest {
         ModelInfo timed = new ModelInfo("timed", "Timed", "modelcore:timed", List.of("idle"), 1,
             List.of(new AnimationInfo(0, "idle", 2, DisplayAnimation.Playback.LOOP)));
         check(timed.animationInfo(0).orElseThrow().timed() && timed.animationInfo(1).isEmpty(), "timing lookup");
+        var source = new Catalog.Model("pet","Pet",catalog.get(0).sprite(),List.of("idle","walk"),1);
+        var original = ApiBridge.info(source);
+        check(ExternalDisplays.playbackInfo(source,original,source)==original,
+            "same-model animation changes reuse the immutable timing table");
+        var updated = new Catalog.Model("pet","Pet",source.sprite(),List.of("walk","idle"),1,
+            List.of(new Catalog.Motion(2,"loop"),new Catalog.Motion(3,"once")));
+        var replacement = ExternalDisplays.playbackInfo(source,original,updated);
+        check(replacement.animationIndex("idle")==1 && replacement.animationInfo(1).orElseThrow().seconds()==3 &&
+            replacement.animationInfo(1).orElseThrow().defaultPlayback()==DisplayAnimation.Playback.ONCE,
+            "same ID on reload must pick up new slots, durations and playback defaults");
+        check(ExternalDisplays.playbackInfo(source,original,catalog.get(1)).id().equals(catalog.get(1).id()),
+            "switching models must discard the previous timing table");
         try {
             new ModelInfo("bad", "Bad", "modelcore:bad", List.of(), Double.NaN);
             check(false, "accepted NaN height");

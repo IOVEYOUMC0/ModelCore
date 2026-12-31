@@ -1,0 +1,34 @@
+{
+  "id": "brass_skiff",
+  "name": "晴空邮艇",
+  "accent": "a48d74",
+  "yaw": 56,
+  "pitch": 15,
+  "spin": 0,
+  "window": 0.5,
+  "tolerance": 0.02,
+  "native_variant": "motion",
+  "world": {
+    "origin": [
+      0,
+      0,
+      0
+    ],
+    "scale": 1
+  },
+  "import_clips": [
+    "idle",
+    "cruise",
+    "bank"
+  ],
+  "runtime_bones": [
+    "rudder",
+    "prop_l",
+    "prop_r"
+  ],
+  "runtime_locators": [
+    "cargo_hook",
+    "bow_light",
+    "mast_tip"
+  ]
+}

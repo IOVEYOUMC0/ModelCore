@@ -16,28 +16,70 @@ final class ModelCoreCommand {
     static final TextColor MINT = TextColor.color(0x9CE2D2);
     private static final List<String> PREVIEW = List.of("menu", "grid", "chest", "dialog", "camera", "player", "wardrobe", "stop");
     private static final List<String> CATALOG = List.of("list", "info");
-    private static final List<String> ADMIN = List.of("reload", "convert");
+    private static final List<String> WORLD = List.of("place", "follow", "clear");
+    private final RuntimeModules modules;
     private final PreviewCommand preview;
     private final WorldCommand world;
     private final AdminCommand admin;
     private final ItemCommand item;
+    private final PackCommand pack;
 
     ModelCoreCommand(PreviewCommand preview, WorldCommand world, AdminCommand admin, ItemCommand item) {
+        this(preview,world,admin,item,RuntimeModules.DEFAULTS);
+    }
+
+    static ModelCoreCommand create(ModelCoreRuntime runtime,AdminCommand admin,RuntimeModules flags) {
+        boolean catalog=flags.on(RuntimeModules.Key.CATALOG) || flags.on(RuntimeModules.Key.PREVIEW);
+        return new ModelCoreCommand(catalog?new PreviewCommand(runtime):null,
+            flags.on(RuntimeModules.Key.WORLD)?new WorldCommand(runtime):null,admin,
+            flags.on(RuntimeModules.Key.ITEMS)?new ItemCommand(runtime):null,flags);
+    }
+
+    private ModelCoreCommand(PreviewCommand preview,WorldCommand world,AdminCommand admin,ItemCommand item,RuntimeModules flags) {
+        modules=flags;
         this.preview = preview;
         this.world = world;
         this.admin = admin;
+        this.pack = admin!=null && flags.on(RuntimeModules.Key.CONVERTER)?new PackCommand(admin):null;
         this.item = item;
     }
 
+    private boolean registered(String name) {
+        return switch(name) {
+            case "preview" -> modules.on(RuntimeModules.Key.PREVIEW);
+            case "catalog" -> modules.on(RuntimeModules.Key.CATALOG);
+            case "item" -> modules.on(RuntimeModules.Key.ITEMS);
+            case "world" -> modules.on(RuntimeModules.Key.WORLD);
+            case "pack" -> pack!=null;
+            case "compat" -> admin!=null && admin.privateTrials();
+            case "render" -> admin!=null && admin.runtime()!=null && !RuntimeThreads.REGIONS;
+            default -> true;
+        };
+    }
+
     boolean execute(CommandSender sender, String[] args) {
-        if (args.length == 0) return preview.execute(sender, new String[]{preview.available("menu")?"menu":"list"});
+        if(args.length==0) {
+            if(!(sender instanceof org.bukkit.entity.Player) || !sender.hasPermission(ModelCorePermissions.PREVIEW))
+                return help(sender,new String[]{"help"});
+            if(registered("preview") && preview.available("menu")) return preview.execute(sender,new String[]{"menu"});
+            if(registered("catalog")) return preview.execute(sender,new String[]{"list"});
+            return help(sender,new String[]{"help"});
+        }
         String command = args[0].toLowerCase(Locale.ROOT);
+        if(!registered(command)) {
+            if(command.equals("compat") && admin!=null && sender instanceof org.bukkit.entity.Player)
+                return admin.trialUnavailable(sender);
+            return unknown(sender);
+        }
         return switch (command) {
             case "preview" -> preview(sender, args);
             case "catalog" -> catalog(sender, args);
             case "item" -> item(sender, args);
             case "world" -> world(sender, args);
-            case "admin" -> admin(sender, args);
+            case "pack" -> pack.execute(sender,drop(args));
+            case "admin" -> admin.execute(sender, drop(args));
+            case "compat" -> admin.compatibility(sender, drop(args));
+            case "render" -> RenderCommand.execute(admin.runtime(),sender,drop(args));
             case "help" -> help(sender, args);
             default -> unknown(sender);
         };
@@ -61,81 +103,86 @@ final class ModelCoreCommand {
             return preview.execute(sender, new String[]{"list"});
         if (args.length == 3 && args[1].equalsIgnoreCase("info"))
             return preview.execute(sender, new String[]{"info", args[2]});
-        sender.sendMessage(Component.text("用法  /modelcore catalog list  或  /modelcore catalog info <模型ID>", NamedTextColor.RED));
+        sender.sendMessage(Component.text(message("router.catalog-usage"), NamedTextColor.RED));
         return true;
     }
 
     private boolean world(CommandSender sender, String[] args) {
-        if (args.length > 1 && (args[1].equalsIgnoreCase("place") || args[1].equalsIgnoreCase("clear")))
+        if (args.length > 1 && WORLD.contains(args[1].toLowerCase(Locale.ROOT)))
             return world.execute(sender, drop(args));
-        sender.sendMessage(Component.text("用法  /modelcore world <place|clear>。输入 /modelcore help world 查看详情。", NamedTextColor.RED));
+        sender.sendMessage(Component.text(message("router.world-usage"), NamedTextColor.RED));
         return true;
     }
 
-    private boolean admin(CommandSender sender, String[] args) {
-        if (args.length == 2 && ADMIN.contains(args[1].toLowerCase(Locale.ROOT)))
-            return admin.execute(sender, new String[]{args[1]});
-        sender.sendMessage(Component.text("用法  /modelcore admin <reload|convert>", NamedTextColor.RED));
+    private String message(String key) {
+        return admin==null?LanguageMessages.builtin(key):admin.message(key);
+    }
+
+    private boolean unknown(CommandSender sender) {
+        sender.sendMessage(Component.text(message("router.unknown"), NamedTextColor.RED));
         return true;
     }
 
-    private static boolean unknown(CommandSender sender) {
-        sender.sendMessage(Component.text("未知命令。输入 /modelcore help 查看可用命令。", NamedTextColor.RED));
-        return true;
+    private List<String> topics(CommandSender sender) {
+        boolean gui=registered("preview") && sender.hasPermission(ModelCorePermissions.PREVIEW)
+            && preview!=null && preview.available("player");
+        var names=new ArrayList<>(rootNames(sender::hasPermission,gui));
+        names.remove("help");
+        names.removeIf(name->!registered(name));
+        if(registered("compat") && sender instanceof org.bukkit.entity.Player) names.add("compat");
+        if(registered("render") && RenderCommand.available(admin.runtime(),sender)) names.add("render");
+        if(registered("pack") && sender.hasPermission(ModelCorePermissions.RELOAD)) names.add("pack");
+        return names;
     }
 
     private boolean help(CommandSender sender, String[] args) {
-        if (args.length == 1) {
-            sender.sendMessage(Component.text("ModelCore  ·  按任务组织的命令", COPPER));
-            if (sender.hasPermission(ModelCorePermissions.PREVIEW)) {
-                if(preview.available("player")) sender.sendMessage(Component.text("/modelcore preview [视图] [模型ID] [动作]", MINT)
-                    .append(Component.text("    打开模型、玩家和时装预览", NamedTextColor.GRAY)));
-                sender.sendMessage(Component.text("/modelcore catalog <list|info>", MINT)
-                    .append(Component.text("    查目录和模型能力", NamedTextColor.GRAY)));
+        var topics=topics(sender);
+        if(args.length==1) {
+            sender.sendMessage(Component.text(message("router.title"),COPPER));
+            for(String topic:topics) {
+                String usage=message("router."+topic);
+                if(topic.equals("item")) usage=usage.replace("%modes%",String.join("|",ItemCommand.modes(sender)));
+                sender.sendMessage(Component.text(usage,MINT));
             }
-            if (sender.hasPermission(ModelCorePermissions.WORLD))
-                sender.sendMessage(Component.text("/modelcore world <place|clear>", MINT)
-                    .append(Component.text("    放置或清理世界模型", NamedTextColor.GRAY)));
-            if (sender.hasPermission(ModelCorePermissions.RELOAD))
-                sender.sendMessage(Component.text("/modelcore admin <reload|convert>", MINT)
-                    .append(Component.text("    管理目录和资源包", NamedTextColor.GRAY)));
-            if (sender.hasPermission(ModelCorePermissions.ITEM))
-                sender.sendMessage(Component.text("/modelcore item <" + String.join("|", ItemCommand.modes(sender)) + ">", MINT)
-                    .append(Component.text("    获取模型物品和 CraftEngine 片段", NamedTextColor.GRAY)));
-            sender.sendMessage(Component.text("/modelcore help <" + (preview.available("player") ? "preview|" : "")
-                + "catalog|item|world|admin>", COPPER));
+            if(!topics.isEmpty()) sender.sendMessage(Component.text("/mcore help <"+String.join("|",topics)+">",COPPER));
             return true;
         }
-        switch (args[1].toLowerCase(Locale.ROOT)) {
+        String topic=args[1].toLowerCase(Locale.ROOT);
+        if(args.length!=2 || !topics.contains(topic)) return unknown(sender);
+        switch(topic) {
             case "preview" -> preview.help(sender);
-            case "catalog" -> catalogHelp(sender);
+            case "catalog" -> sender.sendMessage(Component.text(message("router.catalog-usage"),MINT));
             case "item" -> item.help(sender);
             case "world" -> world.help(sender);
             case "admin" -> admin.help(sender);
-            default -> sender.sendMessage(Component.text("帮助分组可选 preview、catalog、item、world、admin。", NamedTextColor.RED));
+            case "compat" -> sender.sendMessage(Component.text(message("compat.player-help"),MINT));
+            case "render" -> sender.sendMessage(Component.text(message("render.help"),MINT));
+            case "pack" -> pack.help(sender);
+            default -> { return unknown(sender); }
         }
         return true;
     }
 
-    private static void catalogHelp(CommandSender sender) {
-        if (!sender.hasPermission(ModelCorePermissions.PREVIEW)) return;
-        sender.sendMessage(Component.text("模型目录", COPPER));
-        sender.sendMessage(Component.text("/modelcore catalog list    列出模型、动作和时装 ID", MINT));
-        sender.sendMessage(Component.text("/modelcore catalog info <模型ID>    查看后端、动作时长和展示预算", MINT));
-    }
-
     List<String> complete(CommandSender sender, String[] args) {
-        List<String> root = rootNames(sender::hasPermission, preview.available("player"));
-        if (args.length == 0) return root;
+        if (args.length<=1) {
+            var root=topics(sender);
+            root.add("help");
+            return args.length==0?List.copyOf(root):filter(root,args[0]);
+        }
         String command = args[0].toLowerCase(Locale.ROOT);
-        if (args.length == 1) return root.stream().filter(value -> value.startsWith(command)).toList();
+        if(!registered(command)) return List.of();
         return switch (command) {
             case "preview" -> completePreview(sender, args);
             case "catalog" -> completeCatalog(sender, args);
             case "item" -> completeItem(sender, args);
             case "world" -> completeWorld(sender, args);
-            case "admin" -> completeAdmin(sender, args);
-            case "help" -> completeHelp(sender, args);
+            case "admin" -> admin.complete(sender, drop(args));
+            case "pack" -> pack.complete(sender,drop(args));
+            case "render" -> filter(RenderCommand.choices(admin.runtime(),sender,drop(args)),args[args.length-1]);
+            case "compat" -> sender instanceof org.bukkit.entity.Player && args.length == 2
+                ? filter(sender.hasPermission(ModelCorePermissions.WORLD)?List.of("show","reset"):List.of("reset"),args[1])
+                : List.of();
+            case "help" -> args.length==2?filter(topics(sender),args[1]):List.of();
             default -> List.of();
         };
     }
@@ -167,28 +214,10 @@ final class ModelCoreCommand {
 
     private List<String> completeWorld(CommandSender sender, String[] args) {
         if (!sender.hasPermission(ModelCorePermissions.WORLD)) return List.of();
-        if (args.length == 2) return filter(List.of("place", "clear"), args[1]);
-        if (args[1].equalsIgnoreCase("place") || args[1].equalsIgnoreCase("clear"))
+        if (args.length == 2) return filter(sender instanceof org.bukkit.entity.Player ? WORLD : List.of("clear"), args[1]);
+        if (WORLD.contains(args[1].toLowerCase(Locale.ROOT)))
             return world.complete(sender, drop(args));
         return List.of();
-    }
-
-    private List<String> completeAdmin(CommandSender sender, String[] args) {
-        if (!sender.hasPermission(ModelCorePermissions.RELOAD) || args.length != 2) return List.of();
-        return filter(ADMIN, args[1]);
-    }
-
-    private List<String> completeHelp(CommandSender sender, String[] args) {
-        if (args.length != 2) return List.of();
-        ArrayList<String> choices = new ArrayList<>();
-        if (sender.hasPermission(ModelCorePermissions.PREVIEW)) {
-            if (preview.available("player")) choices.add("preview");
-            choices.add("catalog");
-        }
-        if (sender.hasPermission(ModelCorePermissions.ITEM)) choices.add("item");
-        if (sender.hasPermission(ModelCorePermissions.WORLD)) choices.add("world");
-        if (sender.hasPermission(ModelCorePermissions.RELOAD)) choices.add("admin");
-        return filter(choices, args[1]);
     }
 
     private static List<String> filter(List<String> values, String prefix) {

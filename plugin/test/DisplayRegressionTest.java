@@ -4,7 +4,10 @@ import java.lang.reflect.Proxy;
 import java.nio.file.*;
 import java.util.*;
 import lab.modelcore.PreviewViews.View;
+import lab.modelcore.api.DisplayAnimation;
+import lab.modelcore.api.ModelCoreService;
 import lab.modelcore.api.ModelDetails;
+import lab.modelcore.api.ModelDisplay;
 import org.bukkit.*;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.plugin.Plugin;
@@ -86,6 +89,73 @@ class DisplayRegressionTest {
         assertTrue(items.complete(player,new String[]{""}).isEmpty());
     }
 
+    @Test void followCompletionsUseClipNamesAndRejectInvalidPairsBeforeSpawning() throws Exception {
+        config.set("display-transport","bukkit");
+        var runtime=new ModelCoreRuntime(plugin);
+        var router=new ModelCoreCommand(null,new WorldCommand(runtime),null,null);
+        var file=root.resolve("models.tsv");
+        Files.writeString(file,"pet\tPet\tmodelcore:item/pet\tstill,walk,run fast\t1\t1,2,3\tloop,loop,loop\n");
+        var catalog=Catalog.strict(file);
+        var api=ModelCoreRuntime.class.getDeclaredField("api");
+        api.setAccessible(true);
+        api.set(runtime,new ModelCoreServiceImpl(ArtifactStore.Build.local(catalog),null,null,new PackPublisher(plugin)));
+        var messages=new ArrayList<String>();
+        var permissions=new HashSet<String>();
+        UUID owner = UUID.randomUUID();
+        var player=proxy(Player.class,(p,m,a)->switch(m.getName()) {
+            case "getUniqueId" -> owner;
+            case "hasPermission" -> permissions.contains(a[0]);
+            case "sendMessage" -> {
+                messages.add(((net.kyori.adventure.text.TextComponent)a[0]).content());
+                yield null;
+            }
+            default -> throw new AssertionError(m);
+        });
+        assertTrue(router.complete(player,new String[]{"world","f"}).isEmpty());
+        assertTrue(router.execute(player,new String[]{"world","follow","pet"}));
+        assertTrue(messages.getLast().contains("权限"));
+        permissions.add(ModelCorePermissions.WORLD);
+        assertEquals(List.of("follow"),router.complete(player,new String[]{"world","f"}));
+        assertEquals(List.of("still","walk","2"),router.complete(player,new String[]{"world","follow","pet",""}));
+        assertEquals(List.of("walk","2","-"),router.complete(player,new String[]{"world","follow","pet","0",""}));
+        assertEquals(List.of("-"),router.complete(player,new String[]{"world","follow","pet","0","-"}));
+        assertEquals(List.of("1","0.5","2","4"),router.complete(player,new String[]{"world","follow","pet","still","-",""}));
+        assertTrue(router.complete(player,new String[]{"world","follow","pet","missing",""}).isEmpty());
+        assertTrue(router.complete(player,new String[]{"world","place","pet","0","-"}).isEmpty());
+        assertTrue(router.execute(player,new String[]{"help","world"}));
+        assertTrue(messages.stream().anyMatch(s->s.contains("follow") && s.contains(" - ")));
+        assertTrue(messages.stream().noneMatch(s->s.contains("clear all")));
+        assertTrue(router.execute(player,new String[]{"world","follow","pet","still","0"}));
+        assertTrue(messages.getLast().contains("不同"));
+        assertTrue(router.execute(player,new String[]{"world","follow","pet","0","missing","1"}));
+        assertTrue(messages.getLast().contains("不同"));
+        assertTrue(router.execute(player,new String[]{"world","follow","pet","still","walk","0"}));
+        assertTrue(messages.getLast().contains("缩放"));
+        assertTrue(router.execute(player,new String[]{"world","follow","pet","still","-","16.1"}));
+        assertTrue(messages.getLast().contains("缩放"));
+
+        // Fill the shared quota through the real follow path. Valid parses must reach the
+        // placement gate while invalid pairs and scales above must never reach it.
+        var attached = proxy(ModelDisplay.class,(p,m,a)->switch(m.getName()) {
+            case "isAlive" -> true;
+            default -> throw new AssertionError(m);
+        });
+        var service = proxy(ModelCoreService.class,(p,m,a)->{
+            assertEquals("attach",m.getName());
+            assertEquals(DisplayAnimation.looping(0),a[4]);
+            assertEquals(.5f,a[5]);
+            return attached;
+        });
+        for(int i=0;i<WorldPreview.LIMIT;i++)
+            assertTrue(runtime.world().follow(service,player,catalog.get(0),0,-1,.5f));
+        for(var command:List.of(new String[]{"world","follow","pet","still","-","0.5"},
+                                new String[]{"world","follow","pet","0","2","1"},
+                                new String[]{"world","place","pet"})) {
+            assertTrue(router.execute(player,command));
+            assertTrue(messages.getLast().contains("最多放置 "+WorldPreview.LIMIT));
+        }
+    }
+
     @Test void nativeOnlyDisablesAllPreviewViewsIncludingWardrobe() {
         var catalog=Catalog.defaults();
         var sessions=new PreviewSessions(plugin,catalog,new PackPublisher(plugin),false);
@@ -107,7 +177,7 @@ class DisplayRegressionTest {
             default -> throw new AssertionError(m);
         });
         var portrait=new PreviewViews.Target(View.PLAYER,0).pose(new Wardrobe.Look(0,0,false));
-        var events=new PreviewEvents(plugin,mixed,packs);
+        var events=new PreviewEvents(plugin,mixed,packs,()->"Diagnosis");
         assertTrue(events.canOpen(viewer,portrait));
         events.camera(viewer,new PreviewViews.Target(View.DIALOG,0));
         assertTrue(messages.getLast().contains("当前目录"));

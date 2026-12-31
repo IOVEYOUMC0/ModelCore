@@ -1,0 +1,10 @@
+# Optional. No CraftEngine dependency is required to load ModelCore.
+# The first three entries register with CraftEngine before enable. Changing any
+# of them rejects the entire switch reload. Restart the server to apply them.
+craftengine:
+  shader-workflow: true
+  model-provider: true
+  furniture-elements: true
+  packets: true            # Hot switch for CE delivery when packet transport is active
+  max-pending: 1024
+  checks-per-tick: 32

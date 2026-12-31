@@ -1,61 +1,33 @@
-# Restart to change the world display transport.
-# auto: CraftEngine packets, then Paper packets, then Bukkit on incompatible servers.
-# packet: require packets, using CraftEngine when available. bukkit: force real entities.
-display-transport: auto
+# ModelCore. /mcore help lists commands available to the sender.
+# Settings in this file override individual keys in settings/*.yml.
+# /mcore admin modules reload applies switches only. Other changes require a restart.
+# Keep layout-version for new installs. Existing unversioned installations keep their paths.
+layout-version: 2
 
-# Configuration for the optional public plugin API.
-api:
-  # Maximum display parts (virtual or physical) owned by one external plugin through
-  # ModelCoreService.place(...). Entities removed with WorldDisplay.remove(),
-  # ModelCoreService.clear(plugin), or automatically when the plugin disables do
-  # not count toward the limit.
-  max-displays-per-plugin: 256
-  max-displays-total: 1024
-  # Fall back to no frustum culling above this extent in blocks.
-  max-culling-extent: 128
+modules:
+  preview: true            # Interactive previews and isolated preview sessions
+  catalog: true            # Catalog command. The shared model index remains available.
+  world-displays: true     # World commands, plugin placements, followers and entity bindings
+  items: true              # Item commands, playback, item factories and GUI slots
+  templates: true          # Template registry and template commands
+  api: true                # Bukkit service and third-party sessions
+  animation-sync: true     # Synchronization groups and markers (requires api)
+  bone-points: true        # A. Live and newly requested offline bone queries
+  attachments: true        # B. Dynamic attachment slots
+  channel-mixing: true     # C. Per-channel controller tracks
+  viewer-appearance: true  # D. Per-viewer appearance layers
+  bone-springs: true       # E. Springs including configured defaults
 
-native-motion:
-  # Opt-in grouped vanilla items. These limits also respect the API entity caps above.
-  max-entities-per-model: 64
-  max-entities-total: 256
-  updates-per-second: 10
-  # Half frequency beyond half this distance. Suspend when no ready viewer is in range.
-  distance: 48
-  # LOD hysteresis in blocks. Must be less than a quarter of distance.
-  hysteresis: 2
-  # Optional extra throttling for slow, small motions. Zero disables it.
-  adaptive-error-mrad: 0
-  max-interval: 8
-
-# Optional /modelcore convert pipeline. The embedded Java compiler needs only the
-# ModelCore project directory; Python, NumPy, Pillow and a client JAR are not required.
 converter:
-  enabled: false
+  enabled: false          # /mcore pack scan, check, import and build
 
-  # Absolute, or relative to plugins/ModelCore. This directory must contain
-  # pack/gallery.json, models/ and fashion/ inputs (or equivalent project files).
-  project-root: ""
+language:
+  # Server/operator language for ModelCore command feedback and diagnostics.
+  # Supported bundled locales are zh_cn and en. Copy a file under plugins/ModelCore/messages/
+  # to override any key without changing the jar.
+  locale: zh_cn
+  directory: messages
 
-  # The Java compiler runs inside the plugin worker. No Python installation or
-  # Minecraft client jar is required in production.
-  jobs: 2
-  memory-mb: 512
-  ray-steps: 900
-  # mixed keeps Ray/Mesh/Native together. native-only rejects non-Native models
-  # and emits a package without ModelCore core shaders.
-  profile: mixed
-  # Match the server and client. Other targets require native-only.
-  target: "26.3"
-  # Model, wardrobe, Composer and archive cache. Delete to force recompilation.
-  cache-directory: ".model-cache"
-
-  # Direct child of plugins/ModelCore. Successful builds replace this folder.
-  output-directory: generated
-  timeout-seconds: 600
-
-  resource-pack:
-    # Public HTTP(S) URL serving ModelCore.zip from output-directory.
-    # Blank delegates generated-pack confirmation to ModelCoreService.confirmPack.
-    url: ""
-    prompt: ModelCore model pack
-    force: false
+# settings/rendering.yml    transport, packet visibility, motion and API quotas
+# settings/pack.yml         compiler, sources, cache, publication and delivery
+# settings/craftengine.yml  optional hooks and delivery

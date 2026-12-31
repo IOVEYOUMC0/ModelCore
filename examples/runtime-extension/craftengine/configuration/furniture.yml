@@ -1,0 +1,58 @@
+furniture:
+  demo:rotor:
+    variants:
+      ground:
+        hitboxes:
+          - type: interaction
+            position: 0,0,0
+            width: 1.4
+            height: 1.6
+            interactive: true
+        blueprint: modelcore/demo_rotor
+      empty:
+        elements: []
+  demo:assembly:
+    variants:
+      ground:
+        hitboxes:
+          - type: interaction
+            position: 0,0,0
+            width: 1.4
+            height: 1.6
+            interactive: true
+        elements:
+          - type: modelcore:model
+            id: base
+            model: demo_base
+            animation: pulse
+          - type: modelcore:model
+            id: rotor
+            model: demo_rotor
+            animation: spin
+            position: 0,0.5,0
+            yaw: 0
+            pitch: 0
+            rotation: 0,0,0,1
+            scale: 1.0
+            speed: 0.75
+            backend: native
+      gated:
+        elements:
+          - type: modelcore:model
+            id: base
+            model: demo_base
+            animation: pulse
+            conditions:
+              - type: permission
+                permission: modelcore.example.view
+          - type: modelcore:model
+            id: rotor
+            model: demo_rotor
+            animation: spin
+            position: 0,0.5,0
+            speed: 0.75
+            conditions:
+              - type: permission
+                permission: modelcore.example.view
+      empty:
+        elements: []

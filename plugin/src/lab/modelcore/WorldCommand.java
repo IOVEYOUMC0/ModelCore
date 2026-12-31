@@ -10,7 +10,7 @@ import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
 
-/** The {@code /modelcore world} module for placing and clearing temporary world previews. */
+/** The {@code /modelcore world} module for fixed and host-following previews. */
 final class WorldCommand {
     private static final List<String> SPEEDS = List.of("1", "0.25", "0.5", "0.75", "1.5", "2", "3", "0");
     private final ModelCoreRuntime runtime;
@@ -24,6 +24,11 @@ final class WorldCommand {
     }
 
     boolean execute(CommandSender sender, String[] args) {
+        if (RuntimeThreads.REGIONS) {
+            sender.sendMessage(runtime.message("folia.restricted"));
+            return true;
+        }
+        if (sender instanceof Player player) RuntimeThreads.requireEntity(player);
         Catalog catalog = runtime.catalog();
         WorldPreview world = runtime.world();
         if (!sender.hasPermission(ModelCorePermissions.WORLD)) {
@@ -45,7 +50,8 @@ final class WorldCommand {
             sender.sendMessage(Component.text("已移除 " + count + " 个世界预览。", MINT));
             return true;
         }
-        if (args.length < 2 || args.length > 5 || !args[0].equalsIgnoreCase("place")) {
+        boolean follow = args.length>0 && args[0].equalsIgnoreCase("follow");
+        if (args.length < 2 || args.length > 5 || !follow && !args[0].equalsIgnoreCase("place")) {
             help(sender);
             return true;
         }
@@ -68,7 +74,13 @@ final class WorldCommand {
             PreviewCommand.noClip(sender, model);
             return true;
         }
-        int speed = args.length > 3 ? WorldTag.speed(args[3]) : 0;
+        boolean pair = follow && args.length > 3 && !args[3].equals("-");
+        int walk = pair ? model.clip(args[3]) : -1;
+        if (pair && (walk<0 || walk==clip || model.clips().isEmpty())) {
+            error(sender,"跟随预览需要两个不同的已导出动作。只填一个动作可一直循环播放。");
+            return true;
+        }
+        int speed = !follow && args.length > 3 ? WorldTag.speed(args[3]) : 0;
         if (speed < 0) {
             error(sender, "速度可选 " + String.join("、", SPEEDS) + "，0 为暂停。");
             return true;
@@ -80,7 +92,9 @@ final class WorldCommand {
         }
         var rig=runtime.api().current().build().rigs().get(model.id());
         try {
-            if (!world.place(player, model, clip, speed, scale,rig)) {
+            boolean created=follow ? world.follow(runtime.api(),player,model,clip,walk,scale)
+                : world.place(player, model, clip, speed, scale,rig);
+            if (!created) {
                 error(sender, "每人最多放置 " + WorldPreview.LIMIT + " 个，先用 /modelcore world clear 清除。");
                 return true;
             }
@@ -89,7 +103,8 @@ final class WorldCommand {
             return true;
         }
         String name = clip < model.clips().size() ? model.clips().get(clip) : "动作 " + clip;
-        sender.sendMessage(Component.text("已放置 " + model.name() + "  ·  " + name+
+        if(walk>=0) name+=" ↔ "+model.clips().get(walk);
+        sender.sendMessage(Component.text((follow?"已跟随 ":"已放置 ") + model.name() + "  ·  " + name+
                 (rig==null?"":"  ·  Native × "+rig.groups()), COPPER)
             .append(Component.text("    /modelcore world clear 移除", MINT)));
         return true;
@@ -105,8 +120,11 @@ final class WorldCommand {
         if (!sender.hasPermission(ModelCorePermissions.WORLD)) return;
         if (sender instanceof Player) {
             sender.sendMessage(Component.text("/modelcore world place <模型ID> [动作] [速度] [缩放]    在面前放置模型", MINT));
-            sender.sendMessage(Component.text("/modelcore world clear    移除自己放置的模型", MINT));
-        } else {
+            sender.sendMessage(Component.text("/modelcore world follow <模型ID> [待机动作] [移动动作] [缩放]    在身旁跟随，移动时切换动作", MINT));
+            sender.sendMessage(Component.text("/modelcore world follow <模型ID> <动作> - <缩放>    单动作循环跟随", MINT));
+            sender.sendMessage(Component.text("/modelcore world clear    移除自己的放置和跟随预览", MINT));
+        }
+        if (sender.hasPermission(ModelCorePermissions.WORLD_CLEAR_ALL)) {
             sender.sendMessage(Component.text("/modelcore world clear all    移除全部世界模型", MINT));
         }
     }
@@ -123,11 +141,26 @@ final class WorldCommand {
         } else if (clear || !(sender instanceof Player)) return List.of();
         else choices = switch (args.length) {
             case 3 -> PreviewCommand.clipChoices(catalog, args[1]);
-            case 4 -> SPEEDS;
+            case 4 -> args[0].equalsIgnoreCase("follow") ? walkChoices(catalog,args[1],args[2]) : SPEEDS;
             case 5 -> List.of("1", "0.5", "2", "4");
             default -> List.of();
         };
         String prefix = args[args.length - 1].toLowerCase(Locale.ROOT);
         return choices.stream().filter(value -> value.toLowerCase(Locale.ROOT).startsWith(prefix)).toList();
+    }
+
+    private static List<String> walkChoices(Catalog catalog,String id,String idle) {
+        int index=catalog.find(id);
+        if(index<0) return List.of();
+        var model=catalog.get(index);
+        int slot=model.clip(idle);
+        if(slot<0) return List.of();
+        var choices=new java.util.ArrayList<String>();
+        for(String clip:PreviewCommand.clipChoices(catalog,id)) {
+            int walk=model.clip(clip);
+            if(walk!=slot) choices.add(clip.equals("-")?Integer.toString(walk):clip);
+        }
+        choices.add("-");
+        return choices;
     }
 }

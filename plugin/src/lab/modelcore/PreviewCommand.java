@@ -9,6 +9,7 @@ import java.util.stream.IntStream;
 import lab.modelcore.PreviewViews.Target;
 import lab.modelcore.PreviewViews.View;
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.event.ClickEvent;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Bukkit;
 import org.bukkit.command.CommandSender;
@@ -124,6 +125,21 @@ final class PreviewCommand {
             }
             request = request.play(clip);
         }
+        if (RuntimeThreads.REGIONS && !Bukkit.isOwnedByCurrentRegion(target)) {
+            var selected = request;
+            var sessions = runtime.sessions();
+            if (sessions.catalog() != catalog || !RuntimeThreads.later(runtime.plugin(), target, () -> {
+                if (runtime.sessions() != sessions) return;
+                if (mode.equalsIgnoreCase("camera")) sessions.camera(target, selected);
+                else sessions.show(target, selected);
+            })) error(sender, "预览会话已失效，请重试。");
+            else sender.sendMessage("已提交预览请求。");
+            return true;
+        }
+        if (!RuntimeThreads.REGIONS && !view.player() && runtime.api().renderMode(target)==lab.modelcore.api.RenderPlan.Mode.COMPATIBILITY) {
+            RenderCommand.open(runtime,target,catalog.get(index).id());
+            return true;
+        }
         if (mode.equalsIgnoreCase("camera")) runtime.sessions().camera(target, request);
         else runtime.sessions().show(target, request);
         if (sender instanceof ConsoleCommandSender) {
@@ -162,6 +178,12 @@ final class PreviewCommand {
             "Native 实体 %d 个，其中 %d 个运动。%.1f 格内约 %.1f 次更新/秒，至 %.1f 格约 %.1f 次/秒。",
             info.entities(),info.movingEntities(),info.distance()/2,info.updatesPerSecond(0),
             info.distance(),info.updatesPerSecond(info.distance())),MINT)));
+        if (sender.hasPermission(ModelCorePermissions.RELOAD) && !RuntimeThreads.REGIONS) {
+            var hint = Component.text(runtime.message("diagnosis.help"), NamedTextColor.GRAY);
+            if (sender instanceof Player player && !DiagnosisCommand.id(model.id()).equals("—"))
+                hint = hint.clickEvent(ClickEvent.suggestCommand("/modelcore admin diagnose " + player.getName() + " " + model.id() + " details"));
+            sender.sendMessage(hint);
+        }
     }
 
     private static void list(CommandSender sender, Catalog catalog) {

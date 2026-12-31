@@ -80,9 +80,13 @@ class PreviewCompatibilityTest {
             });
             var config = new YamlConfiguration();
             config.set("display-transport", "bukkit");
+            var dataFolder = Path.of(System.getProperty("java.io.tmpdir"),
+                "modelcore-preview-compat").toFile();
             var plugin = proxy(Plugin.class, (p, m, args) -> switch (m.getName()) {
                 case "getServer" -> server;
                 case "getConfig" -> config;
+                case "getDataFolder" -> dataFolder;
+                case "getResource" -> Probe.class.getClassLoader().getResourceAsStream((String) args[0]);
                 case "getLogger" -> Logger.getAnonymousLogger();
                 case "getName" -> "ModelCore";
                 case "namespace" -> "modelcore";
@@ -99,7 +103,7 @@ class PreviewCompatibilityTest {
             });
             var catalog = Catalog.defaults();
             var runtime = new ModelCoreRuntime(plugin);
-            runtime.start(catalog);
+            runtime.start(catalog,null);
             try {
                 runtime.sessions().prepareUi();
                 runtime.reload(ArtifactStore.Build.local(catalog), null);
@@ -122,6 +126,22 @@ class PreviewCompatibilityTest {
                 verifyReload(runtime,catalog);
                 String id = catalog.get(0).id();
                 var image = runtime.api().image(id).orElseThrow();
+                // No Dialog, player head, or object classes are needed to emit a static fallback.
+                var fallback = net.kyori.adventure.text.Component.text("icon");
+                var options = lab.modelcore.api.ModelPreviewOptions.builder(id).build();
+                var packState = lab.modelcore.api.PackState.LOADED;
+                var plain = runtime.api().tooltip(options, packState, fallback);
+                assertFalse(plain.rendered());
+                assertEquals(List.of(fallback), plain.lore());
+                assertEquals(fallback, plain.component().compact());
+                assertEquals(fallback, plain.hoverEvent().value().compact());
+                var details = new lab.modelcore.api.ModelDetails("ray", Set.of("gui","text_image","model_tooltip"),
+                    null,"hash","1.0",5,List.of());
+                var build = new ArtifactStore.Build(catalog,null,null,Map.of(id,details),Map.of(),Map.of(),Map.of());
+                var service = new ModelCoreServiceImpl(build,null,null,null);
+                var tooltip = service.tooltip(options,packState,fallback);
+                if (ModelImage.supported()) assertTrue(tooltip.rendered());
+                else assertEquals(lab.modelcore.api.ModelTooltip.Status.UNSUPPORTED_CLIENT,tooltip.status());
                 assertTrue(router.execute(sender, new String[]{"item", "image", id}));
                 assertTrue(messages.contains(image.placeholder()));
                 assertTrue(messages.contains(image.craftEngineDefinition()));

@@ -1,0 +1,268 @@
+[
+  {
+    "id": "actor",
+    "name": "Signal",
+    "file": "pack/actor.geo.json",
+    "backend": "ray",
+    "native_variant": "motion",
+    "animation_import": "selected",
+    "animation": "idle",
+    "animations": [
+      "walk",
+      "run",
+      "attack",
+      "hurt",
+      "death",
+      "breath",
+      "jump",
+      "fall",
+      "swim"
+    ],
+    "runtime_bones": [
+      "head",
+      "body",
+      "right_arm"
+    ],
+    "runtime_locators": [
+      "weapon_tip"
+    ],
+    "geometry_lod": {
+      "enabled": true,
+      "hysteresis": 2,
+      "levels": [
+        {
+          "distance": 18,
+          "auto": [
+            "trim"
+          ],
+          "max_size": 1.1
+        }
+      ]
+    },
+    "runtime_animation": {
+      "enabled": true,
+      "variables": {
+        "offset": {
+          "type": "number",
+          "default": 0,
+          "min": -60,
+          "max": 60,
+          "persistent": true
+        },
+        "stride": {
+          "type": "number",
+          "default": 1,
+          "min": 0,
+          "max": 1
+        },
+        "tilt": {
+          "type": "number",
+          "default": 0,
+          "min": -45,
+          "max": 45
+        }
+      },
+      "masks": {
+        "arms": {
+          "include_subtrees": [
+            "right_arm"
+          ]
+        },
+        "upper": {
+          "include_subtrees": [
+            "body"
+          ],
+          "exclude_subtrees": [
+            "right_arm"
+          ]
+        }
+      },
+      "layers": [
+        {
+          "id": "locomotion",
+          "priority": 0,
+          "initial": "idle",
+          "states": {
+            "idle": {
+              "clip": "idle"
+            },
+            "walk": {
+              "clip": "walk",
+              "weight": "v.stride"
+            },
+            "run": {
+              "clip": "run"
+            },
+            "jump": {
+              "clip": "jump"
+            },
+            "fall": {
+              "clip": "fall"
+            },
+            "swim": {
+              "clip": "swim"
+            }
+          },
+          "transitions": [
+            {
+              "from": "*",
+              "to": "swim",
+              "when": "q.is_swimming",
+              "priority": 10,
+              "fade": 0.1
+            },
+            {
+              "from": "swim",
+              "to": "idle",
+              "when": "!q.is_swimming",
+              "fade": 0.1
+            },
+            {
+              "from": "*",
+              "to": "jump",
+              "when": "!q.is_on_ground && q.vertical_speed > 0.2 && !q.is_swimming",
+              "priority": 5,
+              "fade": 0.05
+            },
+            {
+              "from": "*",
+              "to": "fall",
+              "when": "!q.is_on_ground && q.vertical_speed < -0.2 && !q.is_swimming",
+              "priority": 5,
+              "fade": 0.05
+            },
+            {
+              "from": "jump",
+              "to": "idle",
+              "when": "q.is_on_ground",
+              "fade": 0.05
+            },
+            {
+              "from": "fall",
+              "to": "idle",
+              "when": "q.is_on_ground",
+              "fade": 0.05
+            },
+            {
+              "from": "idle",
+              "to": "walk",
+              "when": "q.ground_speed > 0.15",
+              "fade": 0.1
+            },
+            {
+              "from": "walk",
+              "to": "idle",
+              "when": "q.ground_speed < 0.08",
+              "fade": 0.1
+            },
+            {
+              "from": "walk",
+              "to": "run",
+              "when": "q.ground_speed > 4.2",
+              "fade": 0.1
+            },
+            {
+              "from": "run",
+              "to": "walk",
+              "when": "q.ground_speed < 3.5",
+              "fade": 0.1
+            }
+          ]
+        },
+        {
+          "id": "breathing",
+          "priority": 10,
+          "mask": "upper",
+          "initial": "breath",
+          "states": {
+            "breath": {
+              "clip": "breath",
+              "blend": "additive"
+            }
+          }
+        },
+        {
+          "id": "action",
+          "priority": 30,
+          "mask": "arms",
+          "initial": "empty",
+          "states": {
+            "empty": {},
+            "strike": {
+              "clip": "attack",
+              "loop": false,
+              "interruptible": false
+            },
+            "hurt": {
+              "clip": "hurt",
+              "loop": false
+            }
+          },
+          "transitions": [
+            {
+              "from": "empty",
+              "to": "strike",
+              "trigger": "attack",
+              "fade": 0.05,
+              "cooldown": 0.1
+            },
+            {
+              "from": "strike",
+              "to": "empty",
+              "on": "finished",
+              "fade": 0.05
+            },
+            {
+              "from": "*",
+              "to": "hurt",
+              "trigger": "hurt",
+              "priority": 50,
+              "interrupt": true,
+              "fade": 0.05
+            },
+            {
+              "from": "hurt",
+              "to": "empty",
+              "on": "finished"
+            }
+          ]
+        },
+        {
+          "id": "life",
+          "priority": 100,
+          "initial": "alive",
+          "states": {
+            "alive": {},
+            "dead": {
+              "clip": "death",
+              "loop": "hold",
+              "terminal": true
+            }
+          },
+          "transitions": [
+            {
+              "from": "*",
+              "to": "dead",
+              "trigger": "death",
+              "priority": 100,
+              "interrupt": true,
+              "exclusive": true
+            }
+          ]
+        }
+      ],
+      "markers": {
+        "attack": [
+          {
+            "id": "attack_hit",
+            "time": 0.4,
+            "locator": "weapon_tip",
+            "payload": {
+              "hand": "right"
+            }
+          }
+        ]
+      }
+    }
+  }
+]

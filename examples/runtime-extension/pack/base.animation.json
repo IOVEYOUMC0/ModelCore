@@ -1,0 +1,8 @@
+{
+  "format_version": "1.8.0",
+  "animations": {
+    "pulse": {"loop": true, "animation_length": 3, "bones": {
+      "stand": {"scale": {"0": [1, 1, 1], "1.5": [1.05, 1.05, 1.05], "3": [1, 1, 1]}}
+    }}
+  }
+}

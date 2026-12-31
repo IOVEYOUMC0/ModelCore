@@ -123,6 +123,30 @@ final class PreviewViews {
             .decoration(TextDecoration.ITALIC, false).decoration(TextDecoration.BOLD, false);
     }
 
+    static Component standaloneImage(Catalog.Model model, lab.modelcore.api.PreviewOptions options) {
+        var tag = new GuiTag(options.animation(), 0, 0, GuiTag.FULL_SIZE, 0, options.spin())
+            .turned(options.yaw() % 360).tilted(options.pitch()).scaled(options.scale());
+        return Component.empty().append(sprite(model, TextColor.color(tag.encode()))).append(space(82));
+    }
+
+    private static ActionButton choice(StandalonePreviews.Page page, String id, String label, TextColor color) {
+        return ActionButton.builder(Component.text(label, color)).width(110)
+            .action(DialogAction.customClick(Key.key(NAMESPACE, page.prefix() + id), null)).build();
+    }
+
+    static Dialog standalone(StandalonePreviews.Page page) {
+        var options = page.options();
+        var body = standaloneImage(page.model(), options).append(Component.text("\n".repeat(11)));
+        var base = DialogBase.builder(Component.text(page.model().shortName(), COPPER))
+            .pause(false).canCloseWithEscape(true).afterAction(DialogBase.DialogAfterAction.CLOSE)
+            .body(List.of(DialogBody.plainMessage(body, 260))).build();
+        var choices = List.of(choice(page, "confirm", options.confirm(), MINT),
+            choice(page, "back", options.back(), COPPER));
+        var cancel = choice(page, "cancel", options.cancel(), NamedTextColor.WHITE);
+        return Dialog.create(f -> f.empty().base(base)
+            .type(DialogType.multiAction(choices).columns(2).exitAction(cancel).build()));
+    }
+
     // Text picking knows native bounds only. A transparent glyph of the drawn size
     // takes the pointer, the sprite is drawn over it. The line advances size + 1.
     private static Component picture(Catalog.Model model, int carrier, int clip, ClickEvent click, HoverEvent<?> hover) {
@@ -151,6 +175,7 @@ final class PreviewViews {
         final UUID owner;
         final Target target;
         boolean pending;
+        Object generation;
 
         Menu(UUID owner, Target target, int size, Component title) {
             this.owner = owner;
@@ -301,18 +326,23 @@ final class PreviewViews {
         return screen(page, catalog.get(index).name(), detail(catalog, page), 2, buttons);
     }
 
-    static Dialog menu(org.bukkit.entity.Player player, Catalog catalog, Page page) {
+    static Dialog menu(org.bukkit.entity.Player player, Catalog catalog, Page page, java.util.function.Supplier<String> diagnosisLabel) {
         int index = page.index();
         Target fitting = Action.OPEN_WARDROBE.target(catalog, page.target());
         Wardrobe.Look look = Wardrobe.resolve(player, fitting).look();
-        List<ActionButton> buttons = List.of(
+        var buttons = new java.util.ArrayList<>(List.of(
             page.button("上一款", COPPER, Action.PREVIOUS, hint(catalog.get(index - 1), "切换到上一款")),
             page.button("模型详情", COPPER, Action.OPEN_DIALOG, hint(catalog.get(index), "查看单款预览")),
             page.button("下一款", COPPER, Action.NEXT, hint(catalog.get(index + 1), "切换到下一款")),
             page.button("玩家预览", MINT, Action.TRY_ON, Wardrobe.tooltip(player, catalog.outfit(page.target().outfit()), look)),
             page.button("试衣间", MINT, Action.OPEN_WARDROBE, Wardrobe.tooltip(player, catalog.outfit(fitting.outfit()), look)),
             page.button("模型图鉴", MINT, Action.GRID, Component.text("在图鉴中定位当前模型", MINT))
-        );
+        ));
+        var model = catalog.get(index).id();
+        if (player.hasPermission(ModelCorePermissions.RELOAD) && !DiagnosisCommand.id(model).equals("—"))
+            buttons.add(ActionButton.builder(Component.text(diagnosisLabel.get(), MINT)).width(82)
+                .action(DialogAction.staticAction(ClickEvent.runCommand("/modelcore admin diagnose " + player.getName() + " " + model + " details")))
+                .build());
         return screen(page, "模型中心", carousel(catalog, page), 3, buttons);
     }
 }
