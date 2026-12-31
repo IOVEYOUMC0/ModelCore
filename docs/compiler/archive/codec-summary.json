@@ -1,0 +1,93 @@
+[
+  {
+    "server": "1.21.8",
+    "pluginSHA256": "eb2cce2aa4cf995d1a122eed49601a81f1ccd03c709d56dff034f6b4df546a34",
+    "checks": [
+      "QA_CODEC ClientboundAddEntityPacket bytes=52",
+      "QA_CODEC ClientboundSetEntityDataPacket bytes=131 fields=12 ids=[9, 10, 11, 12, 13, 14, 16, 17, 20, 21, 23, 24]",
+      "QA_CODEC ClientboundSetEntityDataPacket bytes=69 fields=5 ids=[8, 11, 12, 13, 14]",
+      "QA_CODEC Pos bytes=8",
+      "QA_CODEC PosRot bytes=10",
+      "QA_CODEC Rot bytes=4",
+      "QA_CODEC ClientboundEntityPositionSyncPacket bytes=58",
+      "QA_CODEC ClientboundRemoveEntitiesPacket bytes=2",
+      "QA_BUDGET id=1 flip=34 translation+start=19 left+start=23 translation+left+start=37 flip10Hz=340",
+      "QA_BUDGET id=1000 flip=35 translation+start=20 left+start=24 translation+left+start=38 flip10Hz=350",
+      "QA_BUDGET id=20000 flip=36 translation+start=21 left+start=25 translation+left+start=39 flip10Hz=360",
+      "QA_MANTA_SUM parts=10 steady-frames=20 2s=7600 per-update=380.0 10Hz=3800.0 masks={70=200}",
+      "QA_PASS 1.21.8 lab.modelcore.VanillaPackets ClientboundBundlePacket"
+    ]
+  },
+  {
+    "server": "1.21.11",
+    "pluginSHA256": "93a8d0ff45da16c8df5ef755f21b5aec393853b7ed3cfabbfdfb5e0c5842ac81",
+    "checks": [
+      "QA_CODEC ClientboundAddEntityPacket bytes=47",
+      "QA_CODEC ClientboundSetEntityDataPacket bytes=131 fields=12 ids=[9, 10, 11, 12, 13, 14, 16, 17, 20, 21, 23, 24]",
+      "QA_CODEC ClientboundSetEntityDataPacket bytes=69 fields=5 ids=[8, 11, 12, 13, 14]",
+      "QA_CODEC Pos bytes=8",
+      "QA_CODEC PosRot bytes=10",
+      "QA_CODEC Rot bytes=4",
+      "QA_CODEC ClientboundEntityPositionSyncPacket bytes=58",
+      "QA_CODEC ClientboundRemoveEntitiesPacket bytes=2",
+      "QA_BUDGET id=1 flip=34 translation+start=19 left+start=23 translation+left+start=37 flip10Hz=340",
+      "QA_BUDGET id=1000 flip=35 translation+start=20 left+start=24 translation+left+start=38 flip10Hz=350",
+      "QA_BUDGET id=20000 flip=36 translation+start=21 left+start=25 translation+left+start=39 flip10Hz=360",
+      "QA_MANTA_SUM parts=10 steady-frames=20 2s=7600 per-update=380.0 10Hz=3800.0 masks={70=200}",
+      "QA_PASS 1.21.11 lab.modelcore.VanillaPackets ClientboundBundlePacket"
+    ],
+    "commonJarChecks": [
+      "QA_IMAGE net.kyori.adventure.text.ObjectComponentImpl",
+      "QA_DIALOG io.papermc.paper.dialog.PaperDialog",
+      "QA_PASS 1.21.11 lab.modelcore.VanillaPackets ClientboundBundlePacket"
+    ]
+  },
+  {
+    "server": "26.2",
+    "pluginSHA256": "a1a3177468afc68e74668960c89f2d6ce3947a78ae14d20a009b1d287f7d5f44",
+    "checks": [
+      "QA_CODEC ClientboundAddEntityPacket bytes=47",
+      "QA_CODEC ClientboundSetEntityDataPacket bytes=131 fields=12 ids=[9, 10, 11, 12, 13, 14, 16, 17, 20, 21, 23, 24]",
+      "QA_CODEC ClientboundSetEntityDataPacket bytes=69 fields=5 ids=[8, 11, 12, 13, 14]",
+      "QA_CODEC Pos bytes=8",
+      "QA_CODEC PosRot bytes=10",
+      "QA_CODEC Rot bytes=4",
+      "QA_CODEC ClientboundEntityPositionSyncPacket bytes=58",
+      "QA_CODEC ClientboundRemoveEntitiesPacket bytes=2",
+      "QA_BUDGET id=1 flip=34 translation+start=19 left+start=23 translation+left+start=37 flip10Hz=340",
+      "QA_BUDGET id=1000 flip=35 translation+start=20 left+start=24 translation+left+start=38 flip10Hz=350",
+      "QA_BUDGET id=20000 flip=36 translation+start=21 left+start=25 translation+left+start=39 flip10Hz=360",
+      "QA_MANTA_SUM parts=10 steady-frames=20 2s=7600 per-update=380.0 10Hz=3800.0 masks={70=200}",
+      "QA_PASS 26.2 lab.modelcore.VanillaPackets ClientboundBundlePacket"
+    ],
+    "commonJarChecks": [
+      "QA_IMAGE net.kyori.adventure.text.ObjectComponentImpl",
+      "QA_DIALOG io.papermc.paper.dialog.PaperDialog",
+      "QA_PASS 26.2 lab.modelcore.VanillaPackets ClientboundBundlePacket"
+    ]
+  },
+  {
+    "server": "26.3",
+    "pluginSHA256": "a1a3177468afc68e74668960c89f2d6ce3947a78ae14d20a009b1d287f7d5f44",
+    "checks": [
+      "QA_CODEC ClientboundAddEntityPacket bytes=47",
+      "QA_CODEC ClientboundSetEntityDataPacket bytes=131 fields=12 ids=[9, 10, 11, 12, 13, 14, 16, 17, 20, 21, 23, 24]",
+      "QA_CODEC ClientboundSetEntityDataPacket bytes=69 fields=5 ids=[8, 11, 12, 13, 14]",
+      "QA_CODEC Pos bytes=8",
+      "QA_CODEC PosRot bytes=10",
+      "QA_CODEC Rot bytes=4",
+      "QA_CODEC ClientboundEntityPositionSyncPacket bytes=35",
+      "QA_CODEC ClientboundRemoveEntitiesPacket bytes=2",
+      "QA_BUDGET id=1 flip=34 translation+start=19 left+start=23 translation+left+start=37 flip10Hz=340",
+      "QA_BUDGET id=1000 flip=35 translation+start=20 left+start=24 translation+left+start=38 flip10Hz=350",
+      "QA_BUDGET id=20000 flip=36 translation+start=21 left+start=25 translation+left+start=39 flip10Hz=360",
+      "QA_MANTA_SUM parts=10 steady-frames=20 2s=7600 per-update=380.0 10Hz=3800.0 masks={70=200}",
+      "QA_PASS 26.3 lab.modelcore.VanillaPackets ClientboundBundlePacket"
+    ],
+    "commonJarChecks": [
+      "QA_IMAGE net.kyori.adventure.text.ObjectComponentImpl",
+      "QA_DIALOG io.papermc.paper.dialog.PaperDialog",
+      "QA_PASS 26.3 lab.modelcore.VanillaPackets ClientboundBundlePacket"
+    ]
+  }
+]

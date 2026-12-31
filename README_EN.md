@@ -1,217 +1,57 @@
-<div align="right">
-
-[简体中文](README.md) | [English](README_EN.md)
-
-</div>
-
 # ModelCore
 
-A model compiler, resource-pack toolchain and Paper/Purpur runtime for vanilla Minecraft clients. ModelCore parses Blockbench, Bedrock and GeckoLib models and animations into a validated intermediate representation, then emits resource-pack data for the Ray, Mesh or Native backend.
+[简体中文](README.md) · [Documentation](docs/en/README.md) · [First run](docs/en/getting-started.md) · [Changelog](CHANGELOG_EN.md)
 
-The compiler preserves geometry, bone poses, animation time, material and texture semantics. The Java compiler handles production builds, caches, budgets and cancellation cleanup. Python remains a reference compiler and differential-testing baseline. Shader Composer integrates the renderer into client core shaders. The Paper plugin loads catalogs, publishes packs, provides Dialog previews and manages wardrobe and Native display lifecycles.
+ModelCore is a Minecraft model engine for Paper servers. It compiles Blockbench, Bedrock and GeckoLib models into resource packs. Players can inspect animated models in menus and item tooltips or watch models follow entities in the world. They need a matching vanilla client and resource pack.
 
-Ray targets GPU ray intersection and complex animation. Mesh is an experimental static-geometry raster path. Native uses ordinary ItemDisplays for world models that must remain independent of the ModelCore core shaders. The backends share model parsing, textures and compilation caches while retaining explicit capability diagnostics.
+Server owners can use [YAML templates](docs/en/templates.md) to layer images, set a camera angle and select a clip. Plugin developers can use the [Java API](docs/en/plugin-api.md) to create displays, control bones, blend tracks and manage entity bindings. Both use the same compiled assets.
 
-> This project is still experimental. Some features and third-party compatibility paths have not yet been fully verified.
+## Try the four models
 
-## Features
+Follow [First run](docs/en/getting-started.md) to build and install the **26.3 mixed pack**. Run each command on a test server and close the current preview before starting another.
 
-### Runtime and previews
+| Model | In-game command | What to check |
+|---|---|---|
+| [Post fox](blueprints/wayfarers/post_fox.bbmodel) | `/modelcore preview dialog post_fox walk` | Rotate the view while the fox walks |
+| [Brass skiff](blueprints/wayfarers/brass_skiff.bbmodel) | `/modelcore preview chest brass_skiff cruise` | Watch the propellers in the chest preview |
+| [Tide coffer](blueprints/wayfarers/tide_coffer.bbmodel) | `/modelcore world place tide_coffer reveal` | Watch the lid and relic, then run `/modelcore world clear` |
+| [Trail rover](blueprints/wayfarers/trail_rover.bbmodel) | `/modelcore preview chest trail_rover door_left` | Watch the driver door, then try the [component inspector](docs/en/scene-inspector.md) or [driving demo](docs/en/scene-motion.md) |
 
-- Native Dialogs carry a fixed large-model studio, animation actions, a camera toolbar and settings interfaces.
-- Custom bitmap, space and control fonts provide transparent hit regions, pixel spacing, hover hints and visible pixel icons.
-- Model sprite objects placed in text layout route ordinary interface draws through the ModelCore shader module.
-- Four visible font icons directly control turn left, turn right, zoom out and zoom in. Each click commits immediately and retains the client pointer.
-- The studio keeps one large fixed model canvas without a long ruler list, repeated thumbnail models or a confirmation-based number slider.
-- Wrapped yaw and zoom phases let repeated clicks cross both ends and complete a full 360-degree inspection.
+Each model comes with a [matching configuration file](examples/README_EN.md). Use the base ID in menus. After a [full deployment](docs/en/configuration.md), use a separate ID such as `post_fox.native` for Native motion in the world. World previews require `modelcore.world`.
 
-### Model Rendering
+Use `/mcore` as a short alias. On the [shared test server](docs/en/qa.md), run `/mcore admin paths` to locate project and output files and `/mcore admin status rendering` to inspect the active renderer. With conversion enabled, use `/mcore pack check` for a trial build.
 
-- Real-time 3D model previews inside GUIs.
-- World-space model rendering.
-- Rendering in held items, inventories, and display entities.
-- Player model and outfit previews.
-- Model rotation, zoom, and camera controls.
-- World-space depth occlusion, lighting, fog, and glow outlines.
-- Per-model directional, ambient, or emissive lighting policies.
-- Independent rotation, translation, and scale overrides for world item display contexts.
-- A static Mesh backend with explicit descriptors that submits rest-pose models through ordinary rasterized geometry.
-- A Native backend that exports ordinary Minecraft cuboids and optionally animates groups of rigid parts using ItemDisplays.
+## Choose a deployment
 
-### Models and Animation
+- **Menus, tooltips and world displays**. Build the default plugin with JDK 25 and use Paper or Purpur 26.3 with a matching client. Ray requires core shaders.
+- **Shader packs or other target releases**. Check [compatibility](docs/en/compatibility.md) and [Native export](docs/en/building.md#targets). Native world models work without core shaders. Verify the chosen shader pack on the client.
+- **Folia**. Use the [separate experimental build](docs/en/folia-scheduling.md) for testing. The regular plugin does not declare Folia support.
 
-- Blockbench 4/5 model format support.
-- Bedrock and GeckoLib model and animation format support.
-- Partial Molang expression support.
-- GPU skeletal animation with continuous interpolation.
-- Bone visibility animation.
-- Dynamic animation state and playback parameter control.
-- Compile-time Molang parameter variants and logical playback progress for entity-backed or packet-driven displays.
-- Independent clocks, speed, and cycle phase for geometry animation and texture flipbooks.
-- Adaptive animation sampling and data texture encoding.
+## Guides
 
-### Compilation and runtime performance
+| Goal | Start here |
+|---|---|
+| Build a machine plugin | [Standalone Workshop project](docs/en/plugin-resources.md) · [Playback, panels and highlights](docs/en/preview-controls.md) |
+| Create a tutorial | [Press and kitchen](docs/en/scene-tutorial.md) · [Blockbench timeline](docs/en/scene-editor.md) · [Vanilla and CraftEngine block structures](docs/en/block-structures.md) |
+| Explore live annotations | [26.3 teaching experiment](tools/experiments/ponder/README_EN.md) with tracking lines, translations and live text. Requires a separate build. |
+| Publish a model | [Import and animation](docs/en/models.md) · [Configuration and pack delivery](docs/en/configuration.md) · [Commands and permissions](docs/en/commands.md) |
+| Display a model in the world | [Backends and shader issues](docs/en/rendering.md) · [Attachments](docs/en/world-displays.md) · [Entity bindings](docs/en/entity-bindings.md) |
+| Synchronize multiple world models | [Multi-model animation sync in the plugin API](docs/en/plugin-api.md#multi-model-animation-sync) · [Public examples](examples/integration/AnimationSyncExamples.java) |
+| Mount items and models, mix poses or integrate furniture | [Runtime extensions](docs/en/runtime-extensions.md) · [Rotor](examples/runtime-extension/README_EN.md) · [Dials](examples/sync/README_EN.md) |
+| Control modules or set up emissive textures | [Switches and reloads](docs/en/modules.md) · [Three lamps](examples/native-light/README_EN.md) |
+| Control motion and detail | [Selection, LOD and bones](docs/en/runtime.md) · [State machines and events](docs/en/animation-config.md) · [Mixing tracks](docs/en/animation-runtime.md) |
+| Verify changes and performance | [Build and test](docs/en/building.md) · [Measurements](docs/en/performance.md) · [Runtime validation](docs/en/reports/actor-2026-12-29.md) |
 
-- Real-time GPU ray casting.
-- BVH hierarchical bounding volume spatial indexing.
-- Compact model and animation data encoding.
-- Decoupling of rendering logic from model resources.
-- Shared rendering core across multiple model instances.
-- A versioned Bukkit `ServicesManager` API for catalog queries, previews, animated carrier items, and managed world displays.
-- An optional background conversion coordinator that builds, validates, publishes and hot-reloads artifacts for `/modelcore admin reload` or `/modelcore admin convert`.
+## Development and feedback
 
-### Shader Composer
+ModelCore is experimental. For rendering issues, include the server and client versions, GPU, graphics API, backend, resource pack, shader settings and a minimal model you can share. Issues and pull requests are welcome.
 
-An independent shader composition tool designed to reduce conflicts between core shader resources.
+## Credits and references
 
-- Structured GLSL parsing and code injection.
-- Shader interface and symbol conflict detection.
-- Automatic allocation of available interpolation channels.
-- Repeated injection detection.
-- Compile validation, diagnostics, and rollback.
-- Standalone use, automatic injection, and manual integration.
+Copyright (c) 2026 HuiDu_OwO · [MIT license](LICENSE)
 
-### World displays and CraftEngine
+Thanks to [ChengZhiMeow (橙汁喵)](https://github.com/ChengZhiMeow) for work on the renderer architecture, performance optimization, shader compatibility and testing.
 
-World previews, `place()` and `placeNative()` share the top-level `display-transport` setting in the plugin's `config.yml`. Restart the server after changing it.
+These MIT-licensed projects informed research into display contexts, raster proxy geometry, carrier reconstruction and alternative lighting paths. ModelCore uses its own data format and shader architecture.
 
-| Setting | Selection at startup |
-| --- | --- |
-| `auto` (default) | Try an enabled CraftEngine, then Paper's packet transport. Use Bukkit entities if neither transport initializes. |
-| `packet` | Use the same packet preference order. Initialization fails if neither packet transport is available. |
-| `bukkit` | Spawn temporary Bukkit ItemDisplays for plugins that need world entity lookups or entity events. |
-
-Packet mode requires a loaded destination chunk. Clients receive the display once they have the chunk and meet the pack and visibility checks.
-Use [`virtual()` and the display handle](docs/PLUGIN_API_EN.md#managed-world-displays) to manage it. A virtual UUID has no corresponding Bukkit world entity.
-The optional CraftEngine resource-pack workflow is independent of packet delivery. ModelCore requires neither ProtocolLib nor PacketEvents.
-
-## How It Works
-
-ModelCore does not depend on client mods. Ray and Mesh use resource-pack shaders. Native uses ordinary items and ItemDisplays. A Paper/Purpur server plugin can create Dialog content and respond to native control events.
-
-A Dialog viewing session combines four parts:
-
-1. **Interface carrier.** Native Dialogs provide a fixed model canvas, a toolbar, buttons and hover descriptions entirely inside the client interface.
-2. **Font and text entry.** Custom fonts provide fixed advances, transparent hit glyphs and visible pixel icons. Model sprites placed in the text layout cause ordinary interface draws to enter the ModelCore shader module.
-3. **Model data.** The offline compiler stores geometry, skeleton, animation, material and index data in textures. The client needs no display entity per bone and receives no per-frame pose stream.
-4. **Real-time rendering and reconstructed interaction.** GLSL evaluates the current animation, time, interface marker and camera parameters. The server immediately updates yaw and zoom from a selected studio icon.
-
-```mermaid
-flowchart TD
-    A[Model Assets] --> B[Model Compiler]
-    B --> C[Data Textures]
-    C --> D[GLSL Model Renderer]
-    E[Vanilla Dialog] --> F[Custom Font and Text Layout]
-    F --> D
-    F --> G[Clickable Font Icons and Hover Hints]
-    G --> H[Server Camera State]
-    H --> E
-    D --> I[360-degree Model View]
-    C --> J[World, Item and Display Rendering]
-```
-
-ModelCore does not receive arbitrary continuous mouse coordinates. Dialog hover hints remain client-side and never send pointer position to the server. The studio maps four clickable pixel icons into discrete camera and zoom states. Wrapping those states supplies a full 360-degree inspection.
-
-## Compatibility
-
-| Environment | Status |
-| --- | --- |
-| Minecraft 26.3 vanilla client | Supported |
-| Paper / Purpur 26.3 Dialog API | Server-side interaction carrier |
-| Paper 26.2 OpenGL, 26.4.1 Vulkan | Native-only automation with one matching vanilla client covered placement, poses, movement, reload, hide, show and removal. A preinstalled pack was confirmed through the API |
-| Paper 1.21.5 through 1.21.11 | Java 21 build tested on all seven releases without players. Packet codecs, attachment movement, pause/resume, same-content reload and cleanup passed. Bukkit displays were also tested on 1.21.5. Some UI or sprite APIs are missing through 1.21.8 |
-| Paper 26.1.1, 26.1.2, 26.2, 26.4, 26.4.1 and Purpur 26.3 | Default Java 25 build passed the same no-player packet checks. Bukkit displays were also tested on 26.4. Only resource export was tested for 26.1 |
-| Minecraft 1.21.5 and 1.21.8 | Automated vanilla singleplayer checks covered intact and ten-part models, poses, animated textures and removal. Networked interpolation remains unverified |
-| Vanilla OpenGL renderer | Verified |
-| Vanilla Vulkan renderer | Verified |
-| CraftEngine | Optional resource-pack workflow and packet delivery for virtual displays |
-| Third-party core shader packs | Partially supported through Shader Composer |
-| Sodium | Not yet verified |
-| Iris / third-party shader packs | Native tested with eight packs. Ray and Mesh depend on ModelCore core programs |
-
-> Shadow and translucency settings vary by pack. See the [client comparisons](docs/compiler/JAVA7.md).
->
-> Shader Composer resolves conflicts between resource-pack core shaders. It does not provide compatibility with third-party shader packs.
-
-Mixed builds extend Minecraft core shaders. Resource packs that modify the same shaders require composition through Shader Composer or manual integration. Native-only packs contain no core shaders.
-
-Automatic composition is not guaranteed for every third-party shader.
-
-## Performance
-
-ModelCore uses GPU spatial indexing, animation interpolation, track trimming and compact data encoding to reduce the rendering and storage cost of complex models. Reports distinguish compiler time, pack size, server MSPT, network packets and client frame time. Estimates do not replace measurements.
-
-Actual performance depends on:
-
-- Model geometry complexity.
-- Skeleton and animation complexity.
-- Screen-space coverage of the model.
-- Number of visible models.
-- GPU architecture and rendering backend.
-
-See the project verification documentation for test environments, performance measurements, and known limitations.
-
-## Limitations
-
-- Only the specified Minecraft client version is currently supported.
-- Compatibility with every third-party core shader and shader pack is not guaranteed.
-- Some advanced animation features are not yet implemented.
-- The experimental `mesh` backend accepts static world item models on devices with eight-lane subgroup support. Without the extension Mesh carriers are not drawn. Java GUI navigation uses models with the `gui` capability.
-- Native accepts 26.3 cuboid Euler rotations. Set `native_motion: true` for experimental rigid groups. Native supports [animated PNG sidecars](MODEL_OPTIONS_EN.md#external-png-animations) and decomposable positive scaling. Triangles, shear, reflections and emissive materials are rejected.
-- The lightmap alpha data side channel is an experimental build option disabled by default and still requires OpenGL and Vulkan client validation.
-- New models and animations still require rebuilding and loading the resource pack.
-- Production conversion and `/modelcore admin convert` use the embedded Java compiler. Python, NumPy, Pillow and a client JAR are no longer required. Python remains a reference compiler and differential-testing baseline; see [Java compiler](docs/JAVA_COMPILER.md) for current coverage.
-- `build-resource-pack.cmd` invokes the Java CLI by default. `build --profile native-only` emits a complete Native deployment without ModelCore core shaders. The Python command remains available as a reference entry point.
-- The default target is 26.3. Native-only builds target each of the 14 releases from 1.21.5 through 26.4.1 individually. Ray, Mesh and Shader Composer still require 26.3. See [target versions and display contexts](docs/JAVA_COMPILER_EN.md#native-target-versions).
-- Runtime parameters are limited by the data channels exposed by the vanilla client.
-- The server cannot obtain arbitrary continuous pointer coordinates. Hover hints remain client-side. Interaction state is reconstructed from studio icon hits.
-- Low-end GPUs and additional hardware configurations still require further testing.
-
-## Roadmap
-
-- [ ] Expand real-server environment testing.
-- [ ] Extend Minecraft version compatibility.
-- [ ] Improve third-party shader and shader-pack compatibility.
-- [ ] Optimize the ordinary text and item rendering paths.
-- [ ] Improve runtime animation control.
-- [ ] Provide a stable developer API.
-- [ ] Improve model compilation tools and developer documentation.
-
-## Documentation
-
-Project documentation covers:
-
-- Model data format
-- Rendering parameter protocol
-- World-space rendering
-- Shader integration specification
-- CraftEngine integration
-- Verification and performance test records
-- [New model options](MODEL_OPTIONS_EN.md)
-- [Render backends and Iris support boundaries](docs/RENDER_BACKENDS.md)
-- [Backend measurements](docs/PERFORMANCE.md)
-- [External plugin API](docs/PLUGIN_API_EN.md)
-- [Java compiler, CLI and migration limits](docs/JAVA_COMPILER_EN.md)
-- [Commands and plugin modules](docs/COMMANDS_EN.md)
-- [Dialog interaction and font rendering model](docs/INTERACTION_MODEL_EN.md)
-
-## Contributing
-
-Issues, pull requests, compatibility reports, and performance test results are welcome.
-
-When reporting a rendering issue, please include the Minecraft version, GPU model, rendering backend, resource-pack configuration, and a reproducible model resource whenever possible.
-
-## Technical References
-
-The following projects informed the display-context, raster proxy geometry, carrier recovery, and lighting side-channel work in this branch:
-
-- [Godlander/objmc](https://github.com/Godlander/objmc)
-- [JagerMeistars/obj-cubed](https://github.com/JagerMeistars/obj-cubed)
-- [JNNGL/vanilla-shaders](https://github.com/JNNGL/vanilla-shaders)
-- [DartCat25/CEM-S](https://github.com/DartCat25/CEM-S)
-
-All four projects use the MIT License. ModelCore retains an independent data format and shader architecture.
-
-## Contributors
-
-Special thanks to [ChengZhiMeow](https://github.com/ChengZhiMeow) for contributing to the renderer architecture, optimization, shader compatibility, and testing.
+[Godlander/objmc](https://github.com/Godlander/objmc) · [JagerMeistars/obj-cubed](https://github.com/JagerMeistars/obj-cubed) · [JNNGL/vanilla-shaders](https://github.com/JNNGL/vanilla-shaders) · [DartCat25/CEM-S](https://github.com/DartCat25/CEM-S)
