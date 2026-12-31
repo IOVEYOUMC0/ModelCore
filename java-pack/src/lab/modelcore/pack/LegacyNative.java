@@ -6,6 +6,7 @@ import java.util.zip.ZipFile;
 import lab.modelcore.compiler.Affine;
 import lab.modelcore.compiler.Budget;
 import lab.modelcore.compiler.NativeRig;
+import lab.modelcore.compiler.NativeGeometry;
 import lab.modelcore.compiler.Product;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static lab.modelcore.compiler.Data.*;
@@ -107,8 +108,9 @@ final class LegacyNative {
 
     // 1.21.5-1.21.10 support single-axis element rotations. Move each remaining common orientation
     // to a composite item layer. This preserves texture orientation and the entity count.
-    private static void writeItem(String name,Product product,List<Object> elements,Map<String,byte[]> files,
+    static void writeItem(String name,Product product,List<Object> elements,Map<String,byte[]> files,
                                   PackTarget target) {
+        if(product.report().containsKey("cull")) elements=NativeGeometry.visible(elements);
         var groups=new LinkedHashMap<List<Double>,List<Map<String,Object>>>();
         for(var raw:elements) {
             Budget.poll();
@@ -147,6 +149,7 @@ final class LegacyNative {
             ref.put("model","modelcore:item/"+path);
             layers.add(ref);
             var layer=new LinkedHashMap<>(product.model());
+            layer.remove("_unculled");
             layer.put("elements",cubes);
             layer.put("display",display(sub(product.model(),"display"),transform,r,p));
             files.put(PackBuilder.PREFIX+"models/item/"+path+".json",json(layer).getBytes(UTF_8));

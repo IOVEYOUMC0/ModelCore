@@ -9,6 +9,7 @@ import lab.modelcore.compiler.*;
 import lab.modelcore.composer.Json;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import static lab.modelcore.checks.TestWorkspace.V3;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static lab.modelcore.compiler.Data.*;
 import static org.junit.jupiter.api.Assertions.*;
@@ -20,7 +21,7 @@ class NativeFramesTest {
         "backend","native","native_motion",true,"animation","idle","native_frames",10);
     private Path config() throws IOException {
         Files.createDirectory(root.resolve("examples"));
-        Files.copy(Path.of(file),root.resolve(file));
+        Files.copy(V3.resolve(file),root.resolve(file));
         var config=Files.createDirectory(root.resolve("pack")).resolve("gallery.json");
         Files.writeString(config,json(List.of(model)));
         return config;

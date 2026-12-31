@@ -1,0 +1,35 @@
+{
+  "backend": "ray",
+  "native_variant": "motion",
+  "menu_thumbnail": true,
+  "runtime_bones": [
+    "body",
+    "right_arm",
+    "grip",
+    "backpack",
+    "head"
+  ],
+  "runtime_animation": {
+    "enabled": true,
+    "markers": {
+      "harvest": [
+        {
+          "time": 0.55,
+          "id": "impact"
+        }
+      ]
+    }
+  },
+  "geometry_lod": {
+    "enabled": true,
+    "hysteresis": 2,
+    "levels": [
+      {
+        "distance": 16,
+        "exclude": [
+          "trim"
+        ]
+      }
+    ]
+  }
+}

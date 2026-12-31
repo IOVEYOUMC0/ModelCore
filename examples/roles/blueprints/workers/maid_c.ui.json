@@ -1,0 +1,27 @@
+{
+  "backend": "ray",
+  "native_variant": "motion",
+  "menu_thumbnail": true,
+  "runtime_bones": [
+    "torso",
+    "armRight",
+    "ri_tlm_item_right",
+    "BackpackLocator",
+    "head"
+  ],
+  "runtime_animation": {
+    "enabled": true
+  },
+  "geometry_lod": {
+    "enabled": true,
+    "hysteresis": 2,
+    "levels": [
+      {
+        "distance": 16,
+        "exclude": [
+          "trim"
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,55 @@
+{
+  "animations": {
+    "rest": {
+      "animation_length": 1,
+      "loop": true,
+      "bones": {
+        "root": {
+          "position": [
+            0,
+            0,
+            0
+          ]
+        }
+      }
+    },
+    "fill": {
+      "animation_length": 1,
+      "bones": {
+        "contents": {
+          "position": {
+            "0": [
+              0,
+              0,
+              0
+            ],
+            "1": [
+              0,
+              2,
+              0
+            ]
+          }
+        }
+      }
+    },
+    "raise_lid": {
+      "animation_length": 0.5,
+      "bones": {
+        "lid": {
+          "rotation": {
+            "0": [
+              0,
+              0,
+              0
+            ],
+            "0.5": [
+              -92,
+              0,
+              0
+            ]
+          }
+        }
+      }
+    }
+  }
+}

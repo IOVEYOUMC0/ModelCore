@@ -42,7 +42,18 @@ project(':modelcore-composer') {
 }
 project(':modelcore-compiler') { dependencies { api project(':modelcore-composer') } }
 project(':modelcore-pack') {
-    dependencies { api project(':modelcore-compiler') }
+    tasks.register('benchmarkAnimationBank', JavaExec) {
+        group = 'verification'
+        description = 'Compare page-local and shared Native planning on a synthetic action bank.'
+        dependsOn testClasses
+        classpath = sourceSets.test.runtimeClasspath
+        mainClass = 'lab.modelcore.pack.AnimationBankTest$Benchmark'
+        maxHeapSize = '512m'
+    }
+    dependencies {
+        api project(':modelcore-compiler')
+        implementation 'org.yaml:snakeyaml:2.6'
+    }
     processResources {
         from('../pack/shaders') { into 'modelcore/shaders' }
         from('resources')

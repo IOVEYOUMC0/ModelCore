@@ -16,7 +16,17 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 import static lab.modelcore.compiler.Data.*;
 
 /** The cache is optional. Keep only complete, digest-checked entries under our own namespace. */
-final class ModelCache {
+final class ModelCache implements ModelReader.GeometryCache {
+    private static String geometryKey(String id) {
+        return Inputs.hash(("geometry/"+PackBuilder.VERSION+"/"+id).getBytes(UTF_8));
+    }
+    @Override public byte[] geometry(String id) {
+        var files=readFiles(geometryKey(id));
+        return files==null?null:files.get("geometry.dat");
+    }
+    @Override public void saveGeometry(String id,byte[] data) throws IOException {
+        writeFiles(geometryKey(id),Map.of("geometry.dat",data));
+    }
     static final long CAPACITY=256L<<20, MAX_ENTRY=24L<<20, AGE=30L*86400000;
     private final Path directory;
     private final Budget budget;
@@ -37,8 +47,17 @@ final class ModelCache {
             "nativeReport","native".equals(options.get("backend"))?List.of(NativeRig.VERSION,NativeRig.SCALED_VERSION):0,
             "options",options,"raySteps",steps,"dependencies",in.dependencies)).getBytes(UTF_8));
     }
+    // Face diagnostics now identify the affected directions. Version the report
+    // independently of bone_source and of the content-addressed pack archives.
+    static String reportKey(String source) {
+        return Inputs.hash(("report-v5/"+source).getBytes(UTF_8));
+    }
     record Entry(Product product,Map<String,PackBuilder.Sprite> sprites,Map<String,byte[]> frames) {
         byte[] png() { return sprites.get("d").png(); }
+    }
+    static Map<String,Object> versions(PackTarget target,Map<String,Object> report) {
+        return map("compiler",PackBuilder.VERSION,"target",target.client(),"backend",str(report,"backend","unknown"),
+            "skeleton",1,"curves",1,"materials",1,"product",1);
     }
     private static String checksum(String key,Map<String,byte[]> files) {
         StringBuilder s=new StringBuilder(key);
@@ -59,11 +78,16 @@ final class ModelCache {
     Entry read(String key,PackTarget target) {
         return readFiles(key,data->{
             var report=object(data.get("report.json"));
+            require(versions(target,report).equals(object(data.get("versions.json"))),"Stale cache product");
             var size=rows(report,"size");
             var sprites=new TreeMap<String,PackBuilder.Sprite>();
             var animated=rows(report,"animated_textures");
             var slots=new LinkedHashSet<>(animated);
-            slots.add("d");
+            if(report.containsKey("native_block_textures")) {
+                require("native".equals(report.get("backend")) && slots.isEmpty()
+                    && flag(sub(report,"capabilities"),"client_block_textures",false),
+                    "Invalid cached client block textures");
+            } else slots.add("d");
             for(var raw:slots) {
                 String slot=(String)raw;
                 require(slot.matches("d|a[0-9]{1,2}"),"Cached texture slot");
@@ -162,7 +186,13 @@ final class ModelCache {
     }
     void write(String key,Product product,Map<String,PackBuilder.Sprite> sprites,Map<String,byte[]> frames) throws IOException {
         if(directory==null) return;
+        write(key,product,sprites,frames,PackTarget.MC_26_3);
+    }
+    void write(String key,Product product,Map<String,PackBuilder.Sprite> sprites,Map<String,byte[]> frames,
+               PackTarget target) throws IOException {
+        if(directory==null) return;
         var files=new TreeMap<>(frames);
+        files.put("versions.json",Json.compact(versions(target,product.report())).getBytes(UTF_8));
         sprites.forEach((slot,sprite)->{
             String name=slot.equals("d")?"image.png":slot+".png";
             files.put(name,sprite.png());

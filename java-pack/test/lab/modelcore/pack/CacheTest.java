@@ -12,11 +12,17 @@ import org.junit.jupiter.api.io.TempDir;
 import lab.modelcore.compiler.*;
 import lab.modelcore.composer.Json;
 import java.util.zip.ZipFile;
+import static lab.modelcore.checks.TestWorkspace.V3;
 import static lab.modelcore.compiler.Data.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 class CacheTest {
     @TempDir Path root;
+    private Path sample;
+    private Path sample() throws java.io.IOException {
+        if(sample==null) sample=lab.modelcore.checks.TestWorkspace.v3Project(root);
+        return sample;
+    }
     final Budget budget=new Budget(Duration.ofSeconds(30),128L<<20);
 
     @Test void dependencies() throws Exception {
@@ -125,10 +131,19 @@ class CacheTest {
         };
         var options=new PackBuilder.Options(2,900,Duration.ofSeconds(90),256L<<20,root);
         var cold=root.resolve("cold");
-        PackBuilder.build(Path.of("."),cold,options,listener);
+        PackBuilder.build(sample(),cold,options,listener);
         assertTrue(events.isEmpty());
+        for(String file:List.of(PackBuilder.MODULE,PackBuilder.PACK)) {
+            try(var zip=new ZipFile(cold.resolve(file).toFile())) {
+                for(var asset:TooltipFont.files().entrySet()) {
+                    var entry=zip.getEntry(asset.getKey());
+                    assertNotNull(entry,asset.getKey());
+                    try(var in=zip.getInputStream(entry)) { assertArrayEquals(asset.getValue(),in.readAllBytes()); }
+                }
+            }
+        }
         var hot=root.resolve("hot");
-        PackBuilder.build(Path.of("."),hot,options,listener);
+        PackBuilder.build(sample(),hot,options,listener);
         assertEquals(2,events.stream().filter(e->e.startsWith("wardrobe")).count());
         assertTrue(events.containsAll(List.of("module cache hit","composer cache hit","pack cache hit")));
         var cache=root.resolve("modelcore-v5");
@@ -148,7 +163,7 @@ class CacheTest {
         assertEquals(3,damaged);
         events.clear();
         var recovered=root.resolve("recovered");
-        PackBuilder.build(Path.of("."),recovered,options,listener);
+        PackBuilder.build(sample(),recovered,options,listener);
         assertEquals(2,events.size());
         for(String name:PackBuilder.ARTIFACTS) {
             assertEquals(-1,Files.mismatch(cold.resolve(name),hot.resolve(name)));
@@ -156,7 +171,7 @@ class CacheTest {
         }
         events.clear();
         var changed=new PackBuilder.Options(1,901,Duration.ofSeconds(90),256L<<20,root);
-        PackBuilder.build(Path.of("."),root.resolve("changed"),changed,listener);
+        PackBuilder.build(sample(),root.resolve("changed"),changed,listener);
         assertEquals(2,events.size());
         assertTrue(events.stream().allMatch(e->e.startsWith("wardrobe")));
     }
@@ -186,7 +201,7 @@ class CacheTest {
     @Test void nativeProgressAndOutputRace() throws Exception {
         Files.createDirectory(root.resolve("pack"));
         Files.createDirectory(root.resolve("examples"));
-        Files.copy(Path.of("examples/lantern.bbmodel"),root.resolve("examples/lantern.bbmodel"));
+        Files.copy(V3.resolve("examples/lantern.bbmodel"),root.resolve("examples/lantern.bbmodel"));
         var rows=new ArrayList<Object>();
         for(String name:List.of("one","two")) rows.add(map("file","examples/lantern.bbmodel","name",name,
             "id",name,"animation","static","backend","native"));
@@ -209,7 +224,7 @@ class CacheTest {
         Files.createDirectory(root.resolve("pack"));
         Files.createDirectory(root.resolve("examples"));
         String source="examples/manta.bbmodel";
-        Files.copy(Path.of(source),root.resolve(source));
+        Files.copy(V3.resolve(source),root.resolve(source));
         var gallery=root.resolve("pack/gallery.json");
         var entry=map("file",source,"name","Manta","id","fish","native_variant","motion","animation","idle");
         Files.writeString(gallery,json(List.of(entry)));
@@ -236,7 +251,7 @@ class CacheTest {
         Files.createDirectory(root.resolve("pack"));
         Files.createDirectory(root.resolve("examples"));
         String source="examples/manta.bbmodel";
-        Files.copy(Path.of(source),root.resolve(source));
+        Files.copy(V3.resolve(source),root.resolve(source));
         var model=map("file",source,"name","Ray","id","manta","backend","native",
             "native_motion",true,"animation","idle","world",map("origin",List.of(2,-4,3),"scale",1.25));
         Files.writeString(root.resolve("pack/gallery.json"),json(List.of(model)));
@@ -309,21 +324,145 @@ class CacheTest {
         }
     }
 
+    private static void joined(Thread thread) throws InterruptedException {
+        if(!thread.join(Duration.ofSeconds(10)))
+            fail("Still alive: "+thread+" "+Arrays.toString(thread.getStackTrace()));
+    }
+
+    /** A build owns its probe. Different executors intentionally reuse the same worker names. */
+    private static class Gate implements PackBuilder.WorkerProbe {
+        final List<Thread> workers=new CopyOnWriteArrayList<>();
+        final List<Budget> budgets=new CopyOnWriteArrayList<>();
+        final CountDownLatch entered, release=new CountDownLatch(1);
+        final int jobs;
+        Gate(int jobs) { this.jobs=jobs; entered=new CountDownLatch(jobs); }
+        @Override public void created(Thread worker) { workers.add(worker); }
+        @Override public void update(int done,int total,String id) {}
+        @Override public void entered(Budget budget) {
+            budgets.add(budget);
+            try(var work=budget.reserve(4096)) {
+                entered.countDown();
+                if(!release.await(15,TimeUnit.SECONDS)) throw new AssertionError("Worker gate timed out");
+            } catch(InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                throw new CancellationException("Worker interrupted");
+            }
+        }
+        void ready() throws InterruptedException {
+            assertTrue(entered.await(10,TimeUnit.SECONDS),"Workers did not enter");
+            assertEquals(jobs,workers.size());
+            assertTrue(workers.stream().allMatch(Thread::isAlive));
+            assertTrue(budgets.getFirst().reserved()>=4096L*jobs);
+        }
+        void drained() throws InterruptedException {
+            assertFalse(workers.isEmpty(),"No workers were observed");
+            for(var worker:workers) joined(worker);
+            for(var budget:budgets) {
+                assertEquals(0,budget.workerReserved());
+                assertEquals(0,budget.reserved());
+            }
+        }
+    }
+
+    private final class Run implements AutoCloseable {
+        final Path stage;
+        final Gate gate;
+        final Thread builder;
+        final FutureTask<PackBuilder.Result> task;
+        boolean interruptRestored;
+
+        Run(String output, Gate gate,Duration timeout,Path cache) throws java.io.IOException {
+            Path project=sample();
+            this.stage=root.resolve(output);
+            this.gate=gate;
+            var options=new PackBuilder.Options(gate.jobs,900,timeout,256L<<20,cache);
+            task=new FutureTask<>(()->{
+                try { return PackBuilder.build(project,stage,options,gate); }
+                finally { interruptRestored=Thread.currentThread().isInterrupted(); }
+            });
+            builder=Thread.ofPlatform().daemon().name("ModelCore build test").start(task);
+        }
+
+        Throwable failed() throws Exception {
+            joined(builder);
+            var failure=assertThrows(ExecutionException.class,task::get);
+            try(var files=Files.list(stage)) { assertTrue(files.findAny().isEmpty(),"Incomplete output"); }
+            return failure.getCause();
+        }
+
+        @Override public void close() throws InterruptedException {
+            gate.release.countDown();
+            if(builder.isAlive()) builder.interrupt();
+            joined(builder);
+            gate.drained();
+        }
+    }
+
     @Test void cancelDuringBuild() throws Exception {
-        Path stage=root.resolve("out");
-        var interrupted=new java.util.concurrent.atomic.AtomicBoolean();
-        var thread=new Thread(()->{
-            try {
-                PackBuilder.build(Path.of("."),stage,PackBuilder.Options.defaults(),
-                    (done,total,name)->Thread.currentThread().interrupt());
-            } catch(CancellationException expected) { interrupted.set(true); }
-            catch(Exception e) { throw new AssertionError(e); }
-        });
-        thread.start();
-        thread.join(30000);
-        assertFalse(thread.isAlive());
-        assertTrue(interrupted.get());
-        try(var files=Files.list(stage)) { assertTrue(files.findAny().isEmpty()); }
-        assertTrue(Thread.getAllStackTraces().keySet().stream().noneMatch(t->t.getName().startsWith("ModelCore compiler-")));
+        for(int i=0;i<30;i++) {
+            try(var run=new Run("cancel-"+i,new Gate(1+i%2),Duration.ofSeconds(30),null)) {
+                run.gate.ready();
+                run.builder.interrupt();
+                assertInstanceOf(CancellationException.class,run.failed());
+                assertTrue(run.interruptRestored);
+            }
+        }
+    }
+
+    @Test void cancelAfterProgressReleasesAlreadyRetainedProducts() throws Exception {
+        var gate=new Gate(2) {
+            @Override public void update(int done,int total,String id) { Thread.currentThread().interrupt(); }
+        };
+        gate.release.countDown();
+        try(var run=new Run("progress",gate,Duration.ofSeconds(30),null)) {
+            assertInstanceOf(CancellationException.class,run.failed());
+            assertTrue(run.interruptRestored);
+        }
+    }
+
+    @Test void concurrentBuildCancellationKeepsPeerCacheAndPublishedFiles() throws Exception {
+        var cache=root.resolve("cache");
+        var options=new PackBuilder.Options(2,900,Duration.ofSeconds(90),256L<<20,cache);
+        var previous=root.resolve("published");
+        var first=PackBuilder.build(sample(),previous,options,null);
+        try(var other=new Run("successful",new Gate(2),options.timeout(),cache)) {
+            other.gate.ready();
+            try(var run=new Run("cancelled",new Gate(2),options.timeout(),cache)) {
+                run.gate.ready();
+                assertEquals(other.gate.workers.getFirst().getName(),run.gate.workers.getFirst().getName());
+                run.builder.interrupt();
+                assertInstanceOf(CancellationException.class,run.failed());
+            }
+            assertTrue(other.gate.workers.stream().allMatch(Thread::isAlive));
+            other.gate.release.countDown();
+            var built=other.task.get(30,TimeUnit.SECONDS);
+            assertEquals(first.models(),built.models());
+            assertEquals(first.models().size(),built.cacheHits());
+            for(var name:PackBuilder.ARTIFACTS) assertEquals(-1,Files.mismatch(previous.resolve(name),other.stage.resolve(name)));
+            PackBuilder.verify(previous,options.target());
+            PackBuilder.verify(other.stage,options.target());
+        }
+    }
+
+    @Test void workerFailureReachesCallerAndReleasesPool() throws Exception {
+        var failure=new IllegalStateException("Injected worker failure");
+        var gate=new Gate(1) {
+            @Override public void entered(Budget budget) { super.entered(budget); throw failure; }
+        };
+        try(var run=new Run("failure",gate,Duration.ofSeconds(30),null)) {
+            gate.ready();
+            gate.release.countDown();
+            assertSame(failure,run.failed());
+            assertFalse(run.interruptRestored);
+        }
+    }
+
+    @Test void timeoutWhileWaitingForWorkersReleasesReservations() throws Exception {
+        try(var run=new Run("timeout",new Gate(2),Duration.ofSeconds(2),null)) {
+            run.gate.ready();
+            var cancelled=assertInstanceOf(CancellationException.class,run.failed());
+            assertEquals("Build timed out",cancelled.getMessage());
+            assertFalse(run.interruptRestored);
+        }
     }
 }

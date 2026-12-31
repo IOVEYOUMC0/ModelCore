@@ -1,0 +1,48 @@
+# Merge into the project templates.yml. The first three models all use the same public role.
+role-defaults:
+  blueprints/workers/:
+    role: example:worker
+    slots:
+      main_hand: {point: body/right_arm/grip, required: true}
+      back: {point: body/backpack, required: false}
+      head: {point: head}
+    actions:
+      work.harvest: {clips: [harvest, swing], marker: impact, fallback-phase: 0.55}
+      idle: {clips: [idle, stand], required: false}
+    regions:
+      backpack: {slot: back, box: [-3, -3, -2, 3, 3, 2]}
+      head: {slot: head, sphere: [0, 3, 0, 4]}
+roles:
+  maid_a:
+    slots:
+      main_hand: {point: body/right_arm/grip, offset: [0, 0.04, 0], rotation: [0, 90, 0]}
+  maid_b:
+    slots:
+      main_hand: {point: Body/RightArm/ItemR}
+      back: {point: Body/Pack}
+      head: {point: Head}
+    actions:
+      work.harvest: {clips: [hoe_use, swing]}
+  maid_c:
+    slots:
+      main_hand: {point: ri_tlm_item_right, rotation: [-90, 0, 0], scale: 0.85}
+      back: {point: BackpackLocator}
+    actions:
+      work.harvest: {clips: [use_tool, swing]}
+  pot:
+    role: example:machine
+    slots:
+      lid: {point: root/lid, required: true}
+      bowl: {point: root/contents, required: true, offset: [0, 0.02, 0], scale: 0.5}
+      steam: {point: root/steam}
+    regions:
+      lid: {slot: lid, box: [-6, -1, -12, 6, 1, 0]}
+      contents: {slot: bowl, sphere: [0, -1, 0, 2]}
+    actions:
+      fill: {clips: [fill, gauge]}
+      open: {clips: [raise_lid]}
+    parameters:
+      progress: {type: progress, action: fill, layer: gauge, priority: 10, menu: true}
+      lid_open: {type: boolean, action: open, layer: cover, priority: 20}
+      contents: {type: item, slot: bowl}
+      steaming: {type: visibility, slot: steam}

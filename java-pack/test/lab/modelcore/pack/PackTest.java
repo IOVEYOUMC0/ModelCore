@@ -18,7 +18,7 @@ public final class PackTest {
         }
     }
     private static void check(Path work) throws Exception {
-        Path project=Path.of(".").toAbsolutePath().normalize();
+        Path project=lab.modelcore.checks.TestWorkspace.v3Project(work);
         Path cache=work.resolve("cache");
         var options=new PackBuilder.Options(2,900,Duration.ofSeconds(90),256L<<20,cache);
         var cold=PackBuilder.build(project,work.resolve("cold"),options,null);

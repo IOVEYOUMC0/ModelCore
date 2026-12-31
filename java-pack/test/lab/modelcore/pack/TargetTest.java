@@ -11,6 +11,7 @@ import lab.modelcore.composer.Json;
 import lab.modelcore.composer.Module;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import static lab.modelcore.checks.TestWorkspace.V3;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static lab.modelcore.compiler.Data.*;
 import static org.junit.jupiter.api.Assertions.*;
@@ -24,7 +25,7 @@ class TargetTest {
         Files.createDirectory(root.resolve("examples"));
         for(String model:List.of("lantern","manta")) {
             Path f=Path.of("examples",model+".bbmodel");
-            Files.copy(f,root.resolve(f));
+            Files.copy(V3.resolve(f),root.resolve(f));
         }
         Files.writeString(root.resolve("pack/gallery.json"),"""
             [{"id":"lantern","file":"examples/lantern.bbmodel","name":"Static","backend":"native","animation":"static"},
@@ -41,6 +42,98 @@ class TargetTest {
         var e=zip.getEntry(path);
         assertNotNull(e,path);
         try(var in=zip.getInputStream(e)) { return obj(Json.parse(new String(in.readAllBytes(),UTF_8))); }
+    }
+
+    @Test void lightLevelsAndMixedFacesReachAllNativeTargetsWithoutExtraDisplays() throws Exception {
+        var project=Path.of("examples/native-light");
+        for(var target:PackTarget.values()) {
+            var cold=root.resolve(target.client());
+            PackBuilder.build(project,cold,options(target),null);
+            PackBuilder.verify(cold,target);
+            var row=obj(list(Json.parse(Files.readString(cold.resolve(PackBuilder.REPORT)))).getFirst());
+            assertEquals(true,sub(row,"capabilities").get("emissive_faces"));
+            assertEquals(1,row.get("material_splits"));
+            assertEquals(3,row.get("source_cubes"));
+            assertEquals(4,row.get("input_cubes"));
+            try(var zip=new ZipFile(cold.resolve(PackBuilder.PACK).toFile())) {
+                var elements=rows(read(zip,BASE+"models/item/demo_lamps.json"),"elements");
+                assertLamps(elements);
+                assertEquals(1,zip.stream().filter(e->e.getName().endsWith(".png") &&
+                    e.getName().startsWith(BASE+"textures/")).count());
+                assertFalse(zip.stream().anyMatch(e->e.getName().contains("shaders/")));
+            }
+        }
+    }
+    private static void assertLamps(List<Object> elements) {
+        assertEquals(4,elements.size());
+        assertEquals(List.of(0,7,0,15),elements.stream()
+            .map(e->integer(obj(e).getOrDefault("light_emission",0))).toList());
+        var dark=obj(elements.get(2));
+        var light=obj(elements.get(3));
+        for(String key:List.of("from","to","rotation")) assertEquals(dark.get(key),light.get(key));
+        assertEquals(Set.of("up","down","east","west"),sub(dark,"faces").keySet());
+        assertEquals(Set.of("north","south"),sub(light,"faces").keySet());
+        assertEquals(18,elements.stream().mapToInt(e->sub(obj(e),"faces").size()).sum());
+    }
+
+    @Test void nestedLightsKeepTheirMaterialAfterAnEarlierLodGroupIsRemoved() throws Exception {
+        var pack=Files.createDirectory(root.resolve("pack"));
+        for(String name:List.of("lamps","child","grandchild"))
+            Files.copy(Path.of("examples/native-light/pack/lamps.bbmodel"),pack.resolve(name+".bbmodel"));
+        Files.writeString(pack.resolve("gallery.json"),"""
+            [{"id":"stack","file":"pack/lamps.bbmodel","name":"Lamps","backend":"native",
+              "animation":"static","cull":true,
+              "attach":[{"file":"child.bbmodel","name":"middle","to":"lamps","position":[0,10,0],
+                "attach":[{"file":"grandchild.bbmodel","name":"top","to":"lamps","position":[0,10,0]}]}],
+              "geometry_lod":{"enabled":true,"levels":[
+                {"distance":20,"exclude":["lamps"]},{"distance":32,"exclude":["middle/lamps"]}]}}]
+            """);
+        var target=PackTarget.MC_26_3;
+        Path out=root.resolve("nested");
+        PackBuilder.build(root,out,options(target),null);
+        PackBuilder.verify(out,target);
+        var row=obj(list(Json.parse(Files.readString(out.resolve(PackBuilder.REPORT)))).getFirst());
+        assertEquals(3,row.get("material_splits"));
+        assertEquals(9,row.get("source_cubes"));
+        try(var zip=new ZipFile(out.resolve(PackBuilder.PACK).toFile())) {
+            for(int level=0;level<3;level++) {
+                var path=level==0?"stack":"native_lod/stack/"+level+"/0";
+                var elements=rows(read(zip,BASE+"models/item/"+path+".json"),"elements");
+                assertEquals((3-level)*4,elements.size());
+                for(int i=0;i<elements.size();i+=4) assertLamps(elements.subList(i,i+4));
+            }
+        }
+    }
+
+    @Test void movingEmissiveFacesSurviveCacheLodAndBakedFrames() throws Exception {
+        var pack=Files.createDirectory(root.resolve("pack"));
+        Files.copy(Path.of("examples/native-light/pack/lamps.bbmodel"),pack.resolve("lamps.bbmodel"));
+        Files.writeString(pack.resolve("lamps.animation.json"),"""
+            {"animations":{"swing":{"loop":true,"animation_length":2,"bones":{"lamps":{
+            "rotation":{"0":[0,0,0],"1":[0,35,0],"2":[0,0,0]}}}}}}
+            """);
+        Files.writeString(pack.resolve("gallery.json"),"""
+            [{"id":"lamps","file":"pack/lamps.bbmodel","name":"Lamps","backend":"native",
+              "native_motion":true,"animation":"swing","native_frames":10,"cull":true,
+              "geometry_lod":{"enabled":true,"levels":[{"distance":20,"exclude":[]}]},
+              "native_double_sided_planes":true}]
+            """);
+        var target=PackTarget.MC_26_3;
+        for(String run:List.of("cold","warm")) {
+            Path out=root.resolve(run);
+            assertEquals(run.equals("cold")?0:1,PackBuilder.build(root,out,options(target),null).cacheHits());
+            PackBuilder.verify(out,target);
+            var row=obj(list(Json.parse(Files.readString(out.resolve(PackBuilder.REPORT)))).getFirst());
+            var rig=lab.modelcore.compiler.NativeRig.read(row);
+            assertEquals(1,rig.groups());
+            assertEquals(20,NativeFrames.read(row,rig).frameCount(0));
+            try(var zip=new ZipFile(out.resolve(PackBuilder.PACK).toFile())) {
+                var name=lab.modelcore.compiler.NativeRig.path("lamps",0);
+                assertLamps(rows(read(zip,BASE+"models/item/"+name+".json"),"elements"));
+            }
+        }
+        for(String name:PackBuilder.ARTIFACTS)
+            assertEquals(-1,Files.mismatch(root.resolve("cold").resolve(name),root.resolve("warm").resolve(name)),name);
     }
 
     @Test void targetIsPartOfEveryCacheAndValidationBoundary() throws Exception {
@@ -83,6 +176,8 @@ class TargetTest {
                 assertFalse(target.matchesMetadata(metadata));
                 assertEquals(target.client(),read(zip,BASE+"modelcore.json").get("client"));
                 assertTrue(zip.stream().noneMatch(e->e.getName().contains("/shaders/")));
+                assertNull(zip.getEntry(BASE+"font/tooltip.json"));
+                assertTrue(zip.stream().noneMatch(e->e.getName().startsWith(BASE+"textures/gui/tooltip_")));
                 var layers=zip.stream().map(e->e.getName())
                     .filter(name->name.startsWith(BASE+"models/item/native_motion/manta/") && name.contains("/layer"))
                     .sorted().toList();

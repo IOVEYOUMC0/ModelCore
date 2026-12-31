@@ -1,0 +1,13 @@
+{
+  "backend": "ray",
+  "native_variant": "motion",
+  "menu_thumbnail": true,
+  "runtime_bones": [
+    "lid",
+    "contents",
+    "steam"
+  ],
+  "runtime_animation": {
+    "enabled": true
+  }
+}
