@@ -1,0 +1,1 @@
+{"backend":"ray","native_variant":"motion","menu_thumbnail":true,"menu_clock":true,"menu_orbit":{"from":0.8,"to":1,"degrees":360},"runtime_bones":["press","input_shaft","output_shaft"]}

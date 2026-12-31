@@ -1,0 +1,29 @@
+plugins { id 'java' }
+
+repositories {
+    mavenCentral()
+    maven { url = 'https://repo.papermc.io/repository/maven-public/' }
+}
+
+def modelCore = file(findProperty('modelCoreApi') ?: '../../api/build/libs/ModelCore-API.jar')
+dependencies {
+    compileOnly files(modelCore)
+    compileOnly 'io.papermc.paper:paper-api:26.3.build.175-stable'
+    testImplementation platform('org.junit:junit-bom:5.13.4')
+    testImplementation 'org.junit.jupiter:junit-jupiter'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+tasks.withType(JavaCompile).configureEach {
+    options.release = 25
+    options.encoding = 'UTF-8'
+    options.compilerArgs += ['-proc:none']
+}
+test {
+    useJUnitPlatform()
+    testLogging { events 'passed', 'failed' }
+}
+jar {
+    archiveFileName = 'TrailRover.jar'
+    preserveFileTimestamps = false
+    reproducibleFileOrder = true
+}

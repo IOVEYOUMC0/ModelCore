@@ -1,0 +1,13 @@
+name: Workshop
+main: example.workshop.Workshop
+version: '1.0'
+api-version: '26.3'
+depend: [ModelCore]
+commands:
+  machine:
+    description: Inspect a working machine and manage your own display.
+    usage: /machine <status|menu|compare|grid|rate|seek|replay|world|attach|pause|resume|pose|light|stop>
+    permission: workshop.use
+permissions:
+  workshop.use:
+    default: true

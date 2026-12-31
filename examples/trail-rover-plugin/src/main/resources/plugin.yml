@@ -1,0 +1,13 @@
+name: TrailRover
+main: example.rover.RoverPlugin
+version: '1.0'
+api-version: '26.3'
+depend: [ModelCore]
+commands:
+  rover:
+    description: Drive the separately supplied Trail Rover model on a flat test track
+    usage: /rover spawn|ride|stop|exit|door|lights|beam|paint|wheels|preview|remove
+    permission: trailrover.drive
+permissions:
+  trailrover.drive:
+    default: op

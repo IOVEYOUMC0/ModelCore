@@ -1,0 +1,29 @@
+plugins { id 'java' }
+
+repositories {
+    maven {
+        url = uri(findProperty('modelCoreRepository') ?: '../../build/local-maven')
+        content { includeGroup 'lab.modelcore' }
+    }
+    mavenCentral()
+    maven { url = 'https://repo.papermc.io/repository/maven-public/' }
+}
+dependencies {
+    compileOnly 'lab.modelcore:modelcore-api:2.6.0'
+    compileOnly 'io.papermc.paper:paper-api:26.3.build.175-stable'
+}
+tasks.withType(JavaCompile).configureEach {
+    options.release = 25
+    options.encoding = 'UTF-8'
+    options.compilerArgs += ['-proc:none']
+}
+processResources {
+    def optional = providers.gradleProperty('optional').isPresent()
+    inputs.property('optional',optional)
+    if (optional) filesMatching('plugin.yml') { filter { line -> line.replace('depend: [ModelCore]','softdepend: [ModelCore]') } }
+}
+jar {
+    archiveFileName = 'Workshop.jar'
+    preserveFileTimestamps = false
+    reproducibleFileOrder = true
+}
