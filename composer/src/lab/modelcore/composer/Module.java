@@ -30,24 +30,40 @@ public final class Module {
         return new Module(new TreeMap<>(files));
     }
 
-    private Module(Map<String,byte[]> files) throws IOException {
-        byte[] json = files.get(INFO);
+    private static Map<String,Object> descriptor(byte[] json, boolean lightmap) throws IOException {
         if (json == null) throw new IOException("不是 ModelCore 模块包，缺少 " + INFO);
-        info = Json.object(Json.parse(new String(json, StandardCharsets.UTF_8)), INFO);
+        var info = Json.object(Json.parse(new String(json, StandardCharsets.UTF_8)), INFO);
         if (!(info.get("module") instanceof Number format) || format.intValue() != FORMAT) throw new IOException("模块包格式为 " + info.get("module") + "，这个合成器支持 " + FORMAT);
+        if (lightmap != Boolean.TRUE.equals(info.get("lightmap_telemetry")))
+            throw new IOException("lightmap telemetry declaration and patch disagree");
+        return info;
+    }
+
+    private static void checkName(String name) throws IOException {
+        if (name.contains("\\") || name.contains("//") || name.matches("(.*/)?\\.{1,2}(/.*)?"))
+            throw new IOException("Invalid module path " + name);
+        if (name.startsWith("assets/") && !name.equals(LIGHTMAP)
+            && !(name.startsWith("assets/modelcore/") && (!name.contains("/shaders/")
+                || name.matches("assets/modelcore/shaders/include/[a-z0-9_./-]+\\.glsl"))))
+            throw new IOException("Forbidden module asset " + name);
+    }
+
+    /** Check the same module rules for a previously streamed, digest-verified archive. */
+    public static void validateIndex(byte[] manifest, java.util.Set<String> paths) throws IOException {
+        descriptor(paths.contains(INFO) ? manifest : null, paths.contains(LIGHTMAP));
+        for (String path : paths) checkName(path);
+    }
+
+    private Module(Map<String,byte[]> files) throws IOException {
+        info = descriptor(files.get(INFO), files.containsKey(LIGHTMAP));
         client = String.valueOf(info.get("client"));
         byte[] patch = files.remove(LIGHTMAP);
         lightmap = patch == null ? null : new String(patch, StandardCharsets.UTF_8);
-        if ((patch != null) != Boolean.TRUE.equals(info.get("lightmap_telemetry")))
-            throw new IOException("lightmap telemetry declaration and patch disagree");
         for (var entry : files.entrySet()) {
             String name = entry.getKey();
             byte[] data = entry.getValue();
-            if (name.contains("\\") || name.contains("//") || name.matches("(.*/)?\\.{1,2}(/.*)?"))
-                throw new IOException("Invalid module path " + name);
-            if (name.startsWith("assets/modelcore/") && (!name.contains("/shaders/")
-                || name.matches("assets/modelcore/shaders/include/[a-z0-9_./-]+\\.glsl"))) assets.put(name, data);
-            else if (name.startsWith("assets/")) throw new IOException("Forbidden module asset " + name);
+            checkName(name);
+            if (name.startsWith("assets/modelcore/")) assets.put(name, data);
             else if (name.startsWith(VANILLA)) vanilla.put(name.substring(VANILLA.length()), new String(data, StandardCharsets.UTF_8));
         }
     }

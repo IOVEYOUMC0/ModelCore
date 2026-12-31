@@ -64,8 +64,11 @@ public final class Adapter {
 
     /** The adapter of a client version, null when this composer does not know it. */
     public static Adapter of(String client) {
+        if (client == null || !client.matches("[0-9A-Za-z._-]{1,64}")) return null;
         try (InputStream in = Adapter.class.getResourceAsStream("/adapters/" + client + ".json")) {
-            return in == null ? null : new Adapter(Json.object(Json.parse(new String(in.readAllBytes(), StandardCharsets.UTF_8)), client));
+            if (in == null) return null;
+            Adapter adapter = new Adapter(Json.object(Json.parse(new String(in.readAllBytes(), StandardCharsets.UTF_8)), client));
+            return client.equals(adapter.client) ? adapter : null;
         } catch (IOException error) {
             throw new IllegalStateException(error);
         }

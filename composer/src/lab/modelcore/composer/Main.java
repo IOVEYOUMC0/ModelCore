@@ -26,6 +26,7 @@ public final class Main {
           inject     --pack 资源包 [--output 新包]        接入已有资源包，省略 --output 时原地更新
           check      --pack 资源包                        只检查能否接入、是否最新，不写文件
           verify     --pack 资源包                        核对手动合并的结果，编译实际生效的着色器，不写文件
+          probe      --client-jar 原版客户端.jar          静态核对着色器和管线指纹，可用 --report 保存到新文件
           manual     --output 文件夹 [--pack 资源包]      导出渲染模块、接口定义和手动接入说明
           remove     --pack 资源包 [--output 新包]        移除接入，恢复原内容
           rollback   --pack 资源包.zip                    撤销最近一次写入，与 .modelcore.bak 对换
@@ -74,9 +75,21 @@ public final class Main {
         for (int i = 1; i < args.length; ++i) {
             if (!args[i].startsWith("--")) throw new Wrong("无法识别 " + args[i]);
             String name = args[i].substring(2);
+            if (command.equals("probe")) {
+                if (!Set.of("client-jar", "report").contains(name) || ++i == args.length
+                    || options.putIfAbsent(name, args[i]) != null) throw new Wrong("需要单个 --client-jar 和可选的 --report");
+                continue;
+            }
             if (name.equals("partial")) { options.put(name, ""); continue; }
             if (!Set.of("pack", "output", "module", "adapter", "libraries", "report").contains(name) || ++i == args.length) throw new Wrong("无法识别或缺少内容 --" + name);
             if (name.equals("adapter")) adapters.add(Files.readString(Path.of(args[i]))); else options.put(name, args[i]);
+        }
+        if (command.equals("probe")) {
+            var result = ClientProbe.inspect(path("client-jar"));
+            String json = Json.write(result);
+            if (options.containsKey("report")) Files.writeString(path("report"), json, java.nio.file.StandardOpenOption.CREATE_NEW);
+            System.out.print(json);
+            return Boolean.TRUE.equals(result.get("matches_reference")) ? 0 : 1;
         }
         if (command.equals("rollback")) return rollback(path("pack"));
         if (!Set.of("standalone", "inject", "check", "verify", "manual", "remove").contains(command)) throw new Wrong("没有命令 " + command);

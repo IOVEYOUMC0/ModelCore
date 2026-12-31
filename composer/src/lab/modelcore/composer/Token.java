@@ -28,7 +28,7 @@ record Token(Kind kind, String text, boolean spaced, String file, int line) {
     }
 
     /** The same text with spaces in place of comments and spliced line ends, so that positions stay the same. */
-    private static String bare(String source) {
+    static String bare(String source) {
         StringBuilder out = new StringBuilder(source);
         for (int at = 0; at < source.length(); ) {
             int end = at + 1, splice = splice(source, at);

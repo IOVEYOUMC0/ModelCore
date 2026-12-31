@@ -35,6 +35,7 @@ public final class ComposerTest {
         declarations();
         json();
         metadata();
+        indexedModule();
         injection();
         rollback();
         fuzz();
@@ -150,6 +151,25 @@ public final class ComposerTest {
             same(c.active, meta.active(adapter).toString());
             Meta ours = meta.with("m", adapter);
             check(ours.broken() == null && ours.last("m") && ours.active(adapter).contains("m"), c + " → " + ours.broken());
+        }
+    }
+
+    private static void indexedModule() {
+        byte[] info = "{\"module\":1,\"client\":\"26.3\"}".getBytes(StandardCharsets.UTF_8);
+        byte[] shader = "void main() {}".getBytes(StandardCharsets.UTF_8);
+        for (String path : List.of("assets/modelcore/shaders/include/tile.glsl",
+                "assets/modelcore/shaders/core/illegal.fsh", "assets/minecraft/shaders/core/text.vsh",
+                "assets/modelcore/../other", Module.LIGHTMAP)) {
+            var entries = Map.of(Module.INFO, info, path, shader);
+            boolean expected = path.endsWith("/tile.glsl");
+            for (boolean preview : List.of(true, false)) {
+                boolean accepted = true;
+                try {
+                    if (preview) Module.validateIndex(info, entries.keySet());
+                    else Module.fromEntries(entries);
+                } catch (IOException rejected) { accepted = false; }
+                check(accepted == expected, "module rules diverged for " + path + " preview=" + preview);
+            }
         }
     }
 
