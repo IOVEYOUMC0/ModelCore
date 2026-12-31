@@ -33,10 +33,11 @@ final class Artwork {
                 continue;
             }
             for(int j=0;j<uv.length;j+=2) {
-                x[i]=Math.min(x[i],Math.min(t.pixels().getWidth()-1,(int)uv[j]));
-                y[i]=Math.min(y[i],Math.min(t.pixels().getHeight()/t.frames()-1,(int)uv[j+1]));
-                w[i]=Math.max(w[i],(int)Math.ceil(uv[j]));
-                h[i]=Math.max(h[i],(int)Math.ceil(uv[j+1]));
+                double u=sourceUv(f,j),v=sourceUv(f,j+1);
+                x[i]=Math.min(x[i],(int)u);
+                y[i]=Math.min(y[i],(int)v);
+                w[i]=Math.max(w[i],(int)Math.ceil(u));
+                h[i]=Math.max(h[i],(int)Math.ceil(v));
             }
         }
         for(int i=0;i<n;i++) if(x[i]!=Integer.MAX_VALUE) {
@@ -141,14 +142,18 @@ final class Artwork {
             cursor+=h[i]*Math.ceilDiv(t.frames(),across)+2*pad;
         }
     }
+    // A constant axis samples a pixel, even when it lies exactly on the
+    // right/bottom crop boundary. Crop and encode that same pixel centre.
+    private double sourceUv(Scene.Face face,int component) {
+        double[] uv=face.uv();
+        int axis=component&1;
+        if(uv[axis]!=uv[axis+2] || (uv.length==6 && uv[axis]!=uv[axis+4])) return uv[component];
+        var t=scene.textures.get(face.image());
+        int size=axis==0?t.pixels().getWidth():t.pixels().getHeight()/t.frames();
+        return Math.min(size-1,Math.floor(uv[axis]))+.5;
+    }
     double uv(Scene.Face face,int component) {
         int i=face.image();
-        double value=face.uv()[component];
-        if(face.uv().length==4 && value==face.uv()[component^2]) {
-            var t=scene.textures.get(i);
-            int size=component%2==0?t.pixels().getWidth():t.pixels().getHeight()/t.frames();
-            value=Math.min(size-1,Math.floor(value))+.5;
-        }
-        return value+(component%2==0?x[i]:y[i]);
+        return sourceUv(face,component)+(component%2==0?x[i]:y[i]);
     }
 }

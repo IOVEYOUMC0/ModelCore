@@ -23,6 +23,9 @@ float labSpeed(int index){
     const float speeds[8]=float[8](1.,.25,.5,.75,1.5,2.,3.,0.);
     return speeds[index&7];
 }
+#ifdef LAB_MENU_CLOCK
+float labMenuPhase;
+#endif
 // start is a fraction of 24000 ticks. A paused clip shows start as its phase.
 void labOpen(ivec2 origin,int bits,int kind,int clip,int mode,float speed,float start){
     labTile=ivec4(origin.x,origin.y+2,bits,kind);
@@ -34,6 +37,7 @@ void labOpen(ivec2 origin,int bits,int kind,int clip,int mode,float speed,float 
     labArt=ivec2((art.x|(art.y<<8))-2,art.z);
     labGlass=(info.y&2)!=0;
     ivec3 look=labRound(labHead(31)),clockStart=labRound(labHead(47));
+    labLighting=look.x&3;
     bool textureExtension=(look.y&128)!=0;
     int textureMode=textureExtension?(look.y&127):0;
     float textureSpeed=float(textureExtension?look.z:8)*(1./8.);
@@ -60,7 +64,20 @@ void labOpen(ivec2 origin,int bits,int kind,int clip,int mode,float speed,float 
     if(mode!=1 && age>.999)age=0.;
     float x=age*rate*speed;
     float phase=speed==0.?start:(mode==1?fract(x):(x<1.?x:(mode==2?0.:1.)));
+#ifdef LAB_MENU_CLOCK
+    if(mode==-1 && speed!=0.)phase=fract(labTime*rate*speed+start);
+    if(mode==-2){
+        float run=age>.995?0.:min(1.,age*rate*abs(speed));
+        phase=speed<0.?1.-run:run;
+    }
+#endif
+#ifdef LAB_VIEWPORTS
+    if(mode==4 && speed!=0.)phase=1.-abs(mod(x,2.)-1.);
+#endif
     if(rate==0.)phase=0.;
+#ifdef LAB_MENU_CLOCK
+    labMenuPhase=phase;
+#endif
     float place=phase*float(windows);
     int window=min(windows-1,int(place));
     int directory=labInt(at+2)+window*(2+2*count);

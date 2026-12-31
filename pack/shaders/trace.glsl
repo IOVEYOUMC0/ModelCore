@@ -7,13 +7,13 @@
 #define LAB_LEAF 3      // the largest leaf of bvh.build, a larger count is damaged data
 #define LAB_TIE .003    // across the surface, so the winner does not depend on the view
 #define LAB_REACH .03   // the most it may be along the ray
-// The walk only records where the ray ended. labSurface reads colour and normal afterwards,
-// which keeps few values alive in the loop. Register use limits how many pixels run at once.
+// The walk records only the hit. Reconstruct the normal afterwards, and
+// only for layers that contribute directional light.
 struct LabHit{
     float t;      // distance, the caller presets the limit
     int prim;
     int place;    // instance | side<<16, side 6 is a triangle
-    vec2 st;
+    vec2 st;      // face coordinates for opaque materials, resolved UV after alpha testing
 };
 // Indexing a vector with a variable sends it through memory
 float labPick(vec3 v,int axis){return axis==0?v.x:(axis==1?v.y:v.z);}
@@ -40,7 +40,7 @@ vec4 labArtwork(vec2 uv,int head){
     return texelFetch(LAB_ATLAS,at,0);
 }
 // st runs from -1 to 1 over an authored face.
-vec4 labFacePaint(int faces,int head,int side,vec2 st){
+vec2 labFaceUV(int faces,int head,int side,vec2 st){
     int turn=(head>>(6+2*side))&3;
     if(turn==1)st=vec2(st.y,-st.x);
     if(turn==2)st=-st;
@@ -49,11 +49,11 @@ vec4 labFacePaint(int faces,int head,int side,vec2 st){
     before=(before&21)+((before>>1)&21);
     before=(before&3)+((before>>2)&3)+(before>>4);
     int at=faces+1+2*before;
-    return labArtwork(mix(labCoordinate(at),labCoordinate(at+1),clamp(.5*st+.5,.0001,.9999)),head);
+    return mix(labCoordinate(at),labCoordinate(at+1),clamp(.5*st+.5,.0001,.9999));
 }
-vec4 labTrianglePaint(int faces,int head,vec2 st){
+vec2 labTriangleUV(int faces,vec2 st){
     st=st*.9997+.0001;   // away from the texels beyond the edges
-    return labArtwork(labCoordinate(faces+1)*(1.-st.x-st.y)+labCoordinate(faces+2)*st.x+labCoordinate(faces+3)*st.y,head);
+    return labCoordinate(faces+1)*(1.-st.x-st.y)+labCoordinate(faces+2)*st.x+labCoordinate(faces+3)*st.y;
 }
 // Columns are the box axes, or the normals of a sheared box over its half extents.
 mat3 labAxes(ivec3 a,ivec3 b,int shape){
@@ -70,6 +70,13 @@ void labGrid(vec3 low,vec3 high,vec3 o,vec3 d,out vec3 grid,out vec3 from){
     grid=(high-low)*inv*(1./255.);
     from=(low-o)*inv;
 }
+#ifdef LAB_COMPONENTS
+int labFilter=0,labMask=0,labTable=0;
+bool labMember(int prim){
+    int descriptor=labInt(labTable+prim);
+    return labMask>=2048?(descriptor>>11)==(labMask&2047):(descriptor&labMask)!=0;
+}
+#endif
 bool labTrace(vec3 start,vec3 ray,float near,inout LabHit hit){
     vec3 o=start,d=ray,grid,from;
     labGrid(labLow.xyz,labHigh,o,d,grid,from);
@@ -111,15 +118,22 @@ bool labTrace(vec3 start,vec3 ray,float near,inout LabHit hit){
                 if((current>>16)==0){
                     base=labData.z;
                     labGrid(labVec(at),labVec(at+2),o,d,grid,from);
-                    continue;
+                    // The top-level box covers a whole clip. The current pose
+                    // can miss the ray entirely. Check the same byte grid as
+                    // the children before fetching their six texels.
+                    vec3 endAt=from+255.*grid;
+                    if(max(near,labMax(min(from,endAt)))<=min(hit.t+LAB_REACH,labMin(max(from,endAt))))continue;
+                    current=255<<16;
                 }
             }else current=255<<16;
         }
         int stride=labClip.w&15,i=current&65535,end=(current>>16)>LAB_LEAF?0:i+(current>>16);
         for(;i<end;i++){
+#ifdef LAB_COMPONENTS
+            if(labFilter!=0 && labMember(i)!=(labFilter==1))continue;
+#endif
             int at=labData.x+stride*i,ref=labInt(at+4),shape=(ref>>18)&3,faces=labData.y+(ref&262143);
             vec3 q=o-labVec(at),e=labVec(at+2);
-            ivec3 r0=labBytes(at+5),r1=labBytes(at+6);
             float tie=i>hit.prim?-LAB_TIE:LAB_TIE;   // the lower index wins ties
             if(shape==2){
                 // Two-sided triangle, stored as half edges because an edge may span the whole range
@@ -129,9 +143,16 @@ bool labTrace(vec3 start,vec3 ray,float near,inout LabHit hit){
                 vec3 w=vec3(.5*dot(g,k),-.5*dot(e,k),dot(q,n))/det;
                 if(w.x<0. || w.y<0. || w.x+w.y>1. || w.z<near || w.z>hit.t+tie)continue;
                 int head=labInt(faces);
-                if((head&4194304)==0 && labTrianglePaint(faces,head,w.xy).a<((head&2097152)!=0?.05:.5))continue;
+                if((head&4194304)==0){
+                    w.xy=labTriangleUV(faces,w.xy);
+                    if(labArtwork(w.xy,head).a<((head&2097152)!=0?.05:.5))continue;
+                }
+#ifdef LAB_OUTLINE
+                return true;  // A silhouette only needs coverage after the cutout test.
+#else
                 hit=LabHit(w.z,i,instance|(6<<16),w.xy);
                 continue;
+#endif
             }
             vec3 v=d;
             if(shape==1){
@@ -140,7 +161,7 @@ bool labTrace(vec3 start,vec3 ray,float near,inout LabHit hit){
                 if(dot(aside,aside)>dot(e,e)*1.01)continue;
             }
             if(shape!=0){
-                mat3 local=labAxes(r0,r1,shape);
+                mat3 local=labAxes(labBytes(at+5),labBytes(at+6),shape);
                 q=q*local;
                 v=v*local;
             }
@@ -161,10 +182,17 @@ bool labTrace(vec3 start,vec3 ray,float near,inout LabHit hit){
                 if((ref&1048576)==0){
                     int head=labInt(faces);
                     if((head&(1<<side))==0)continue;
-                    if((head&4194304)==0 && labFacePaint(faces,head,side,st).a<((head&2097152)!=0?.05:.5))continue;
+                    if((head&4194304)==0){
+                        st=labFaceUV(faces,head,side,st);
+                        if(labArtwork(st,head).a<((head&2097152)!=0?.05:.5))continue;
+                    }
                 }
+#ifdef LAB_OUTLINE
+                return true;  // Only after testing side visibility and cutout alpha.
+#else
                 hit=LabHit(t,i,instance|(side<<16),st);
                 break;
+#endif
             }
         }
         if(top>max(floorAt,0))current=stack[--top];
@@ -180,23 +208,36 @@ bool labTrace(vec3 start,vec3 ray,float near,inout LabHit hit){
     }
     return hit.prim<(1<<20);
 }
-// Colour with straight alpha, and the unit normal in data space.
-vec4 labSurface(LabHit hit,out vec3 normal,out bool glow){
-    int stride=labClip.w&15,at=labData.x+stride*hit.prim,ref=labInt(at+4);
-    int instance=hit.place&65535,side=hit.place>>16,faces=labData.y+(ref&262143),head=labInt(faces);
+// Straight alpha. Keep both words for the optional normal pass rather than
+// fetching them again. Cutouts already have resolved UVs from labTrace.
+vec4 labSurface(LabHit hit,out int ref,out int head){
+    ref=labInt(labData.x+(labClip.w&15)*hit.prim+4);
+    int side=hit.place>>16,faces=labData.y+(ref&262143);
+    head=labInt(faces);
+    vec2 uv=hit.st;
+    if((head&4194304)!=0)uv=side==6?labTriangleUV(faces,uv):labFaceUV(faces,head,side,uv);
+    return labArtwork(uv,head);
+}
+int labSurfaceLighting(int head){return (head&262144)!=0?2:labLightingMode();}
+vec3 labSurfaceNormal(LabHit hit,vec3 ray,int ref,int head){
+    int at=labData.x+(labClip.w&15)*hit.prim;
+    int instance=hit.place&65535,side=hit.place>>16;
     mat3 turn,frame;
     vec3 move;
     float scale;
     labPose(labInt(labClip.x+2*instance),labBytes(labClip.x+2*instance+1),turn,frame,move,scale);
     vec3 e=labVec(at+2);
-    glow=(head&262144)!=0;
+    vec3 normal;
     if(side==6){
         normal=normalize(frame*cross(e,labVec(at+5)))*sign(scale);
-        return labTrianglePaint(faces,head,hit.st);
+        return dot(normal,ray)>0.?-normal:normal;
     }
     int axis=side>>1;
     normal=labUnit(axis)*((side&1)==0?1.:-1.)*sign(e);
     if(((ref>>18)&3)!=0)normal=labAxes(labBytes(at+5),labBytes(at+6),(ref>>18)&3)*normal;
     normal=normalize(frame*normal)*sign(scale);
-    return labFacePaint(faces,head,side,hit.st);
+    // A single authored face is a two-sided sheet. On the exit hit keep
+    // its UVs, but light the visible side, just as for a triangle.
+    if((head&63)==(1<<side) && dot(normal,ray)>0.)normal=-normal;
+    return normal;
 }

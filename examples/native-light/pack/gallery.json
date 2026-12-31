@@ -1,0 +1,9 @@
+[
+  {
+    "id": "demo_lamps",
+    "name": "Light levels",
+    "file": "pack/lamps.bbmodel",
+    "backend": "native",
+    "animation": "static"
+  }
+]

@@ -34,10 +34,9 @@ public final class Affine {
         return m[at]*p[0]+m[at+1]*p[1]+m[at+2]*p[2]+m[at+3];
     }
     static double[] euler(double[] r) {
-        double y=Math.asin(Math.clamp(-r[8],-1,1)),x,z;
-        if(Math.abs(Math.cos(y))<1e-8) { x=0; z=Math.atan2(-r[1],r[5]); }
-        else { x=Math.atan2(r[9],r[10]); z=Math.atan2(r[4],r[0]); }
-        return new double[]{Math.toDegrees(x),Math.toDegrees(y),Math.toDegrees(z)};
+        var angles=new double[3];
+        euler(r,angles,0);
+        return angles;
     }
     /** Orthonormal axes stored consecutively, without translation, scale or shear. */
     private static void axes(double[] world,int p,double[] frame) {
@@ -75,21 +74,38 @@ public final class Affine {
         for(int r=0;r<3;r++) m[4*r+3]=pivot[r]+state[offset+3+r]
             -m[4*r]*pivot[0]-m[4*r+1]*pivot[1]-m[4*r+2]*pivot[2];
     }
-    private static void quaternion(Molang.Expr[] key,double t,double life,double[] out) {
-        double x=Math.toRadians(key[0].at(t,life))/2,y=Math.toRadians(key[1].at(t,life))/2,z=Math.toRadians(key[2].at(t,life))/2;
+    private static void quaternion(Molang.Expr[] key,double t,double life,double[] out,Molang.Runtime runtime) {
+        double x=Math.toRadians(key[0].at(t,life,runtime))/2,y=Math.toRadians(key[1].at(t,life,runtime))/2,z=Math.toRadians(key[2].at(t,life,runtime))/2;
         double a=Math.sin(x),b=Math.sin(y),c=Math.sin(z),d=Math.cos(x),e=Math.cos(y),f=Math.cos(z);
         out[0]=a*e*f-d*b*c; out[1]=d*b*f+a*e*c; out[2]=d*e*c-a*b*f; out[3]=d*e*f+a*b*c;
     }
     private static void euler(double[] r,double[] out,int at) {
-        double y=Math.asin(Math.clamp(-r[8],-1,1)),x,z;
-        if(Math.abs(Math.cos(y))<1e-8) { x=0; z=Math.atan2(-r[1],r[5]); }
+        // The first column still carries cos(y) at gimbal lock. Recovering it
+        // via asin loses half the significant digits near either pole.
+        double cy=Math.hypot(r[0],r[4]),y=Math.atan2(-r[8],cy),x,z;
+        if(cy<1e-8) { x=0; z=Math.atan2(-r[1],r[5]); }
         else { x=Math.atan2(r[9],r[10]); z=Math.atan2(r[4],r[0]); }
         out[at]=Math.toDegrees(x); out[at+1]=Math.toDegrees(y); out[at+2]=Math.toDegrees(z);
     }
     static void slerp(double[] base,Molang.Expr[] a,Molang.Expr[] b,double t,double life,double f,
                       double[] state,int offset,double[] q,double[] r,double[] m,double[] turn,
-                      double[] out,double[] zero) {
-        quaternion(a,t,life,q); quaternion(b,t,life,r);
+                      double[] out,double[] zero,Molang.Runtime runtime) {
+        quaternion(a,t,life,q,runtime); quaternion(b,t,life,r,runtime);
+        interpolate(q,r,f,m);
+        set(turn,0,zero,base,0,null);
+        compose(turn,0,m,0,out,0);
+        euler(out,state,offset);
+    }
+    static void blendRotation(double[] state,int at,double[] target,double weight,
+                              double[] zero,double[] q,double[] r,double[] m) {
+        if(weight==1) { System.arraycopy(target,at,state,at,3); return; }
+        if(weight==0 || java.util.Arrays.equals(state,at,at+3,target,at,at+3)) return;
+        set(m,0,zero,state,at,null); Tape.rotation(m,q);
+        set(m,0,zero,target,at,null); Tape.rotation(m,r);
+        interpolate(q,r,weight,m);
+        euler(m,state,at);
+    }
+    private static void interpolate(double[] q,double[] r,double f,double[] m) {
         double dot=0;
         for(int i=0;i<4;i++) dot+=q[i]*r[i];
         double theta=Math.acos(Math.min(1,Math.abs(dot)));
@@ -100,8 +116,5 @@ public final class Affine {
         m[0]=1-2*(y*y+z*z); m[1]=2*(x*y-z*w); m[2]=2*(x*z+y*w); m[3]=0;
         m[4]=2*(x*y+z*w); m[5]=1-2*(x*x+z*z); m[6]=2*(y*z-x*w); m[7]=0;
         m[8]=2*(x*z-y*w); m[9]=2*(y*z+x*w); m[10]=1-2*(x*x+y*y); m[11]=0;
-        set(turn,0,zero,base,0,null);
-        compose(turn,0,m,0,out,0);
-        euler(out,state,offset);
     }
 }

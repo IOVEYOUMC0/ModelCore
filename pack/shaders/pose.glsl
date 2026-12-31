@@ -39,10 +39,13 @@ bool labPose(int track,ivec3 info,out mat3 turn,out mat3 frame,out vec3 move,out
         return true;
     }
     float unit=float(1<<(labClip.w>>4))/8.;   // rows are stored with 1/4096 steps
-    ivec3 last=labBytes(at+7);
+    ivec3 last=labBytes(at+7),nextLast=labBytes(to+7);
     if((last.z&1)!=0)f=floor(f);
+    // The low bit belongs to the interval, never to either matrix coefficient.
+    last.z&=254;
+    nextLast.z&=254;
     vec3 a=mix(labFixed(a1,a2),labFixed(b2,b3),f),b=mix(labVec(at+4),labVec(to+4),f);
-    vec3 c=mix(labFixed(labBytes(at+6),last),labVec(to+6),f);
+    vec3 c=mix(labFixed(labBytes(at+6),last),labFixed(labBytes(to+6),nextLast),f);
     move=mix(move,after,f);
     turn=transpose(mat3(a,b,c))*unit;
     // Rows of the inverse times the determinant. They also transform normals.

@@ -4,6 +4,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.*;
 import org.junit.jupiter.api.Test;
+import static lab.modelcore.checks.TestWorkspace.V3;
 import static org.junit.jupiter.api.Assertions.*;
 import static lab.modelcore.compiler.Data.*;
 
@@ -252,15 +253,16 @@ class NativeMotionTest {
 
     @Test void realModels() throws Exception {
         for(String file:List.of("examples/lantern.bbmodel","examples/manta.bbmodel","pack/courier.json")) {
-            try(var inputs=new Inputs(Path.of("."),budget)) {
+            try(var inputs=new Inputs(V3,budget)) {
                 var scene=new ModelReader(inputs,inputs.local(inputs.root,file),map()).load();
-                if(file.equals("pack/courier.json")) {
-                    var failure=assertThrows(IllegalArgumentException.class,()->NativeMotion.plan(scene,map(),policy,budget));
-                    assertTrue(failure.getMessage().contains("emissive"));
-                    continue;
-                }
                 var result=NativeMotion.plan(scene,map(),policy,budget);
-                assertEquals(file.contains("lantern")?3:10,result.groups().size());
+                assertEquals(file.contains("manta")?10:3,result.groups().size());
+                if(file.equals("pack/courier.json")) {
+                    var model=NativeModel.compile("courier",scene,map("native_motion",true),budget);
+                    var elements=rows(model.model(),"elements");
+                    for(int i=0;i<elements.size();i++)
+                        assertEquals(scene.boxes.get(i).glow()?15:0,obj(elements.get(i)).getOrDefault("light_emission",0));
+                }
                 assertEquals(scene.boxes.size(),result.groups().stream().mapToInt(g->g.cubes().size()).sum());
                 System.out.printf(Locale.ROOT,"%s %d cubes, %d groups, %.0f updates/s, %d probes%n",
                     file,scene.boxes.size(),result.groups().size(),result.updatesPerSecond(10,1),result.samples());

@@ -13,7 +13,6 @@
 vec4 labHead(int n){return texelFetch(LAB_ATLAS,labOrigin.xy+ivec2(n,-2),0);}
 vec4 labTexel(int n){return texelFetch(LAB_ATLAS,labOrigin.xy+ivec2(n&((1<<labOrigin.z)-1),n>>labOrigin.z),0);}
 ivec3 labRound(vec4 v){return ivec3(v.rgb*255.+.5);}
-int labLightingMode(){return int(labRound(labHead(31)).x);}
 int labTextureMode(){return int(labRound(labHead(31)).y);}
 int labJoin(ivec3 b){return b.x|(b.y<<8)|(b.z<<16);}
 int labHeadInt(int n){return labJoin(labRound(labHead(n)));}

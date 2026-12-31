@@ -12,6 +12,22 @@ public final class Animation {
     private final Map<Integer,Integer> mounts=new HashMap<>();
     private int keyCount;
     private boolean dynamic;
+    private Molang.Context runtime;
+    private List<Object> runtimeKeys;
+    private Object weightSource=1;
+    private Molang.Program weight;
+    private int runtimeCost;
+    private final List<RuntimeAnimation.Event> runtimeEvents=new ArrayList<>();
+    private void runtime(Map<String,Object> options,Map<String,Object> clip) {
+        if(!RuntimeAnimation.enabled(options)) return;
+        runtime=new Molang.Context(RuntimeAnimation.variables(sub(options,"runtime_animation")),sub(options,"molang"));
+        runtimeKeys=new ArrayList<>();
+        weightSource=clip.getOrDefault("blend_weight",1);
+        if(weightSource instanceof String s && s.isBlank()) weightSource=1;
+        weight=runtime.compile(weightSource,new HashMap<>());
+        inputs.putAll(weight.inputs());
+        runtimeCost=weight.cost();
+    }
     private final double declared;
     private record Channel(int bone,int offset) {}
     private final Map<Channel,List<Key>> tracks=new LinkedHashMap<>();
@@ -25,6 +41,23 @@ public final class Animation {
         this.name=name; this.declared=length; this.length=length; this.mode=mode;
     }
     private final Map<String,Molang.Binding> variables=new HashMap<>();
+    private final Map<String,Molang.Source> inputs=new LinkedHashMap<>();
+
+    /** Input dependencies across the source tracks, blends and attachments of this action. */
+    public Map<String,Molang.Source> molangInputs() {
+        if(layers.isEmpty()) return Map.copyOf(inputs);
+        var merged=new LinkedHashMap<>(inputs);
+        for(var layer:layers) merged.putAll(layer.clip.inputs);
+        return Collections.unmodifiableMap(merged);
+    }
+    private Runnable expressionCheckpoint() {
+        var savedVariables=new HashMap<>(variables);
+        var savedInputs=new LinkedHashMap<>(inputs);
+        return ()->{
+            variables.clear(); variables.putAll(savedVariables);
+            inputs.clear(); inputs.putAll(savedInputs);
+        };
+    }
     private Expr[] point(Object v,int offset,boolean mirror,Map<String,Object> params) {
         if(v instanceof Map && obj(v).containsKey("vector")) v=obj(v).get("vector");
         if(v instanceof List && list(v).size()==1) v=list(v).getFirst();
@@ -32,9 +65,18 @@ public final class Animation {
         Expr[] a=new Expr[3];
         for(int i=0;i<3;i++) {
             Object x=v instanceof List?list(v).get(i):v instanceof Map?obj(v).getOrDefault(AXIS[i],offset==6?1:0):v;
-            if(!dynamic && x instanceof String source) dynamic=source.toLowerCase(Locale.ROOT).contains("time");
-            Expr e=Molang.compile(x,params,variables);
-            a[i]=mirror && (offset==0 && i!=2 || offset==3 && i==0) ? (t,life)->-e.at(t,life) : e;
+            int before=inputs.size();
+            Expr e;
+            if(runtime==null) e=Molang.compile(x,params,variables,inputs);
+            else {
+                var value=runtime.compile(x,variables);
+                inputs.putAll(value.inputs());
+                runtimeCost+=value.cost();
+                require(runtimeCost<=RuntimeAnimation.MAX_COST,"Runtime Molang cost limit exceeded in "+name);
+                e=value;
+            }
+            if(!dynamic && inputs.size()!=before) dynamic=inputs.containsValue(Molang.Source.TIME);
+            a[i]=mirror && (offset==0 && i!=2 || offset==3 && i==0) ? (t,life,r)->-e.at(t,life,r) : e;
         }
         return a;
     }
@@ -63,6 +105,14 @@ public final class Animation {
         }
         Key key=new Key(time,start,Objects.equals(pre,post)?start:point(post,at,mirror,params),interpolation,Easing.read(raw),handles);
         tracks.computeIfAbsent(new Channel(bone,at),k->new ArrayList<>(2)).add(key);
+        if(runtimeKeys!=null) {
+            var saved=map("bone",bone,"channel",channel,"time",time,"pre",pre,"mode",interpolation,"mirror",mirror);
+            if(start!=key.post) saved.put("post",post);
+            for(String field:List.of("easing","easingArgs","bezier_left_time","bezier_right_time",
+                    "bezier_left_value","bezier_right_value"))
+                if(raw.containsKey(field)) saved.put(field,raw.get(field));
+            runtimeKeys.add(saved);
+        }
         // An explicit scalar 1 still participates in override layers, but cannot
         // introduce shear unless another key or layer already varies the scale.
         if(at==6 && !(pre instanceof Number n && n.doubleValue()==1 && Objects.equals(pre,post)
@@ -82,9 +132,11 @@ public final class Animation {
         }
     }
     /** One lookup table per import, never retained across scene edits or attachment mounts. */
-    private static final class Bindings {
+    static final class Bindings {
         final Map<String,Integer> ids=new HashMap<>(),names=new HashMap<>();
+        final Scene scene;
         Bindings(Scene scene) {
+            this.scene=scene;
             for(int i=0;i<scene.bones.size();i++) {
                 Budget.poll();
                 var bone=scene.bones.get(i);
@@ -98,33 +150,50 @@ public final class Animation {
             return bone;
         }
         int resolve(String key) {
+            Integer explicit=scene.aliases.get(key);
+            if(explicit!=null) return explicit;
             Integer id=ids.get(key);
-            return id==null?named(key):id;
+            if(id!=null) return id;
+            if(key.startsWith("/") || !names.containsKey(key) && key.contains("/")) return scene.path(key);
+            return named(key);
         }
     }
     static void blockbench(Scene scene,List<Object> clips,Map<String,Object> options,boolean mirror,Set<String> excludedGroups) {
         blockbench(scene,clips,options,mirror,excludedGroups,Set.of());
     }
     static void blockbench(Scene scene,List<Object> clips,Map<String,Object> options,boolean mirror,Set<String> excludedGroups,Set<String> elements) {
-        if("static".equals(options.get("animation")) && !options.containsKey("animations") && !options.containsKey("blend")) return;
-        if(clips.isEmpty()) return;
+        if(AnimationPlan.staticOnly(options) || clips.isEmpty()) return;
         var bindings=new Bindings(scene);
-        for(var row:clips) {
-            var clip=obj(row);
+        for(var row:clips) blockbenchClip(scene,obj(row),options,mirror,excludedGroups,elements,bindings);
+    }
+    static void blockbenchClip(Scene scene,Map<String,Object> clip,Map<String,Object> options,
+                               boolean mirror,Set<String> excludedGroups,Set<String> elements,Bindings bindings) {
+        String name=str(clip,"name",""),track="";
+        try {
+            Budget.poll();
             for(String property:List.of("anim_time_update","blend_weight","start_delay","loop_delay"))
-                if(!(switch(property) {
+                if(!(property.equals("blend_weight") && RuntimeAnimation.enabled(options)) && !(switch(property) {
                     case "blend_weight" -> Set.of("","1","1.0");
                     case "anim_time_update" -> Set.of("");
                     default -> Set.of("","0","0.0");
                 }).contains(str(clip,property,"").strip()))
                     throw new IllegalArgumentException("Unsupported animation property "+property);
             String mode=str(clip,"loop","once");
-            var a=new Animation(str(clip,"name",""),get(clip,"length",0),mode);
+            var a=new Animation(name,get(clip,"length",0),mode);
+            a.runtime(options,clip);
             for(var pair:sub(clip,"animators").entrySet()) {
                 Budget.poll();
+                track=pair.getKey();
                 var animator=obj(pair.getValue());
                 if("effects".equals(pair.getKey())) {
-                    scene.warnings.add("Non-skeletal effects not encoded for "+a.name);
+                    if(a.runtime!=null) {
+                        a.runtimeEvents.addAll(RuntimeAnimation.blockbenchEvents(animator,a.name));
+                        for(var event:a.runtimeEvents) {
+                            if(a.declared==0) a.length=Math.max(a.length,event.seconds());
+                            require(event.seconds()<=a.length,"Blockbench event outside "+a.name);
+                            a.events.add(new Event(event.seconds(),event.kind(),event.payload()));
+                        }
+                    } else scene.warnings.add("Non-skeletal effects not encoded for "+a.name);
                     continue;
                 }
                 // Blockbench can leave empty animator entries for explicitly hidden groups.
@@ -150,7 +219,9 @@ public final class Animation {
                 if(flag(animator,"rotation_global",false)) a.global.set(bone);
                 if(flag(animator,"quaternion_interpolation",false)) a.smooth.set(bone);
                 for(var raw:rows(animator,"keyframes")) {
-                    var frame=obj(raw); var points=rows(frame,"data_points");
+                    var frame=obj(raw);
+                    track=id+"/"+str(frame,"channel","?");
+                    var points=rows(frame,"data_points");
                     require(!points.isEmpty() && points.size()<=2,"Missing key values");
                     a.key(bone,str(frame,"channel",""),get(frame,"time",0),points.getFirst(),points.getLast(),
                         str(frame,"interpolation","linear"),mirror,sub(options,"molang"),frame);
@@ -163,61 +234,271 @@ public final class Animation {
             a.finishTracks();
             require(scene.clips.size()<256,"Animation clip limit");
             require(scene.clips.put(a.name,a)==null,"Duplicate clip "+a.name);
+            scene.bindings.add(map("clip",name,"tracks",a.tracks.size(),"bound",a.tracks.size(),
+                "imported",true,"missing",List.of(),"issues",List.of()));
+        } catch(IllegalArgumentException failure) {
+            throw new IllegalArgumentException(scene.context(name)+" "+track+": "+failure.getMessage(),failure);
         }
     }
-    static void gecko(Scene scene,Map<String,Object> doc,Map<String,Object> options) {
-        require(!sub(doc,"animations").isEmpty(),"Animation sidecar is missing animations");
-        var bindings=new Bindings(scene);
-        sub(doc,"animations").forEach((name,raw)->{
-            var clip=obj(raw);
-            String loop=str(clip,"loop","false");
-            require(Set.of("true","false","loop","hold","hold_on_last_frame","once").contains(loop),
-                "Unsupported GeckoLib loop mode "+loop);
-            for(String property:List.of("anim_time_update","blend_weight","start_delay","loop_delay"))
-                require(!clip.containsKey(property),"Unsupported GeckoLib property "+property);
-            for(String effect:List.of("particle_effects","sound_effects","timeline"))
-                if(clip.containsKey(effect)) scene.warnings.add("Non-skeletal "+effect+" not encoded for "+name);
-            var a=new Animation(name,get(clip,"animation_length",0),Set.of("true","loop").contains(loop)?"loop":Set.of("hold","hold_on_last_frame").contains(loop)?"hold":"once");
-            sub(clip,"bones").forEach((boneName,channels)->{
-                int bone=bindings.resolve(boneName);
-                obj(channels).forEach((channel,data)->{
-                    Map<String,Object> rows=data instanceof Map && Collections.disjoint(obj(data).keySet(),List.of("vector","pre","post"))
-                        ? obj(data):map("0",data);
-                    require(!rows.isEmpty(),"Empty GeckoLib channel "+channel);
-                    rows.forEach((time,s)->{
-                        var k=s instanceof Map?obj(s):map("vector",s);
-                        Object v=k.getOrDefault("vector",k.getOrDefault("post",k.get("pre")));
-                        require(v!=null,"Unsupported GeckoLib key "+k);
-                        a.key(bone,channel,num(time),k.getOrDefault("pre",v),k.getOrDefault("post",v),
-                            str(k,"lerp_mode","linear"),true,sub(options,"molang"),k);
-                    });
-                });
-            });
-            if(a.length==0 && a.dynamic) {
-                a.length=2;
-                scene.warnings.add("Assuming 2 second expression period for "+a.name);
+    int trackCount() { return tracks.size(); }
+
+    /** Persist authored keys in evaluation order, before sample-time sorting. No source file is needed at runtime. */
+    Map<String,Object> runtimeData() {
+        var sources=new ArrayList<Object>();
+        for(var layer:layers) {
+            var a=layer.clip;
+            require(a.runtime!=null || a.tracks.isEmpty(),"Missing runtime keys for "+a.name);
+            sources.add(map("name",a.name,"seconds",a.length,"mode",a.mode,"shift",layer.shift,"gain",layer.gain,
+                "weight",layer.weight,"override",layer.override,"speed",layer.speed,"offset",layer.offset,
+                "loop",layer.loop,"global",a.global.stream().boxed().toList(),"smooth",a.smooth.stream().boxed().toList(),
+                "keys",a.runtimeKeys==null?List.of():a.runtimeKeys,"fixed",a.runtime==null?Map.of():a.runtime.fixed,
+                "blend_weight",a.weightSource));
+        }
+        var events=layers.getFirst().clip.runtimeEvents.stream()
+            .sorted(Comparator.comparingDouble(RuntimeAnimation.Event::seconds)).map(RuntimeAnimation.Event::report).toList();
+        return map("name",name,"mode",mode,"seconds",length,"sources",sources,"events",events);
+    }
+    static Animation restoreRuntime(Map<String,Object> data,int bones,Map<String,RuntimeAnimation.Variable> variables) {
+        var result=new Animation(str(data,"name",""),num(data.get("seconds")),str(data,"mode",""));
+        var sources=rows(data,"sources");
+        require(!sources.isEmpty() && sources.size()<=256,"Invalid runtime layer count");
+        int keys=0;
+        for(Object raw:sources) {
+            Budget.poll();
+            var item=obj(raw);
+            int shift=integer(item.get("shift"));
+            require(shift>=0 && shift<bones,"Invalid runtime mount");
+            var a=new Animation(str(item,"name",""),num(item.get("seconds")),str(item,"mode",""));
+            if(result.layers.isEmpty()) require(a.name.equals(result.name) && shift==0,
+                "Runtime primary action mismatch "+result.name);
+            a.runtime=new Molang.Context(variables,sub(item,"fixed"));
+            a.weight=a.runtime.compile(item.get("blend_weight"),new HashMap<>());
+            a.inputs.putAll(a.weight.inputs());
+            a.runtimeCost=a.weight.cost();
+            for(String field:List.of("global","smooth")) for(Object value:rows(item,field)) {
+                int index=integer(value);
+                var flags=field.equals("global")?a.global:a.smooth;
+                require(index>=0 && index<bones-shift && !flags.get(index),"Invalid "+field+" runtime bone");
+                flags.set(index);
+            }
+            for(Object value:rows(item,"keys")) {
+                var frame=obj(value);
+                int bone=integer(frame.get("bone"));
+                require(++keys<=50000 && bone>=0 && bone<bones-shift,"Invalid or excessive runtime key");
+                String channel=str(frame,"channel","");
+                require(!channel.equals("visible"),"Dynamic Native visibility is unsupported");
+                Object pre=frame.get("pre");
+                a.key(bone,channel,num(frame.get("time")),pre,frame.getOrDefault("post",pre),str(frame,"mode",""),
+                    flag(frame,"mirror",false),Map.of(),frame);
             }
             a.finishTracks();
-            require(scene.clips.size()<256,"Animation clip limit");
-            require(scene.clips.put(name,a)==null,"Duplicate animation "+name);
-        });
+            require(a.length==num(item.get("seconds")),"Invalid source key duration");
+            double gain=num(item.get("gain"));
+            require(gain>0,"Invalid runtime layer gain");
+            result.layer(new Layer(a,shift,gain,num(item.get("weight")),flag(item,"override",false),
+                num(item.get("speed")),num(item.get("offset")),flag(item,"loop",false)));
+            result.runtimeCost+=a.runtimeCost;
+            require(result.runtimeCost<=RuntimeAnimation.MAX_COST,"Runtime Molang cost limit exceeded in "+a.name);
+        }
+        result.length=num(data.get("seconds"));
+        return result;
+    }
+    int runtimeCost() { return runtimeCost; }
+    boolean dynamicWeight() {
+        for(var layer:layers) {
+            var program=layer.clip.weight;
+            if(program!=null && (!program.inputs().isEmpty() || program.at(0,0,null)!=1)) return true;
+        }
+        return false;
+    }
+    int[] runtimeChannels(int bones) {
+        var mask=new int[bones];
+        for(var layer:layers) if(layer.weight!=0) {
+            for(var channel:layer.clip.tracks.keySet()) mask[channel.bone+layer.shift]|=switch(channel.offset) {
+                case 0->RuntimeAnimation.ROTATION;
+                case 3->RuntimeAnimation.POSITION;
+                case 6->RuntimeAnimation.SCALE;
+                default->throw new IllegalArgumentException("Dynamic Native visibility is unsupported");
+            };
+        }
+        return mask;
+    }
+    double runtimeWeight(double time,double life,Molang.Runtime snapshot) {
+        return layers.getFirst().clip.sourceWeight(time,life,snapshot);
+    }
+    private double sourceWeight(double time,double life,Molang.Runtime snapshot) {
+        double w=weight==null?1:weight.at(time,life,snapshot);
+        if(!(w>=0 && w<=1)) throw new IllegalArgumentException("Invalid blend_weight in "+name);
+        return w;
+    }
+
+    public record Event(double seconds,String kind,String payload) {}
+    private final List<Event> events=new ArrayList<>();
+    /** Validated runtime markers, without executing effects or controller transitions. */
+    public List<RuntimeAnimation.Event> runtimeEvents() { return List.copyOf(runtimeEvents); }
+    public List<Event> events() { return List.copyOf(events); }
+
+    private static boolean skip(Map<String,Object> options,String key) {
+        String value=str(options,key,"error");
+        require(Set.of("error","skip").contains(value),"Expected error or skip for "+key);
+        return value.equals("skip");
+    }
+    // Each channel is transactional. An invalid last key must not leave the earlier
+    // keys, shared Molang assignments or scale flags in an otherwise usable clip.
+    private void channel(int bone,String channel,Object data,Map<String,Object> params,boolean isolate) {
+        int at=switch(channel) {
+            case "rotation"->0; case "position"->3; case "scale"->6; case "visible"->9;
+            default->throw new IllegalArgumentException("Unknown animation channel "+channel);
+        };
+        var id=new Channel(bone,at);
+        require(!tracks.containsKey(id),"Two tracks bound to the same bone and channel");
+        Map<String,Object> frames=data instanceof Map && Collections.disjoint(obj(data).keySet(),List.of("vector","pre","post"))
+            ? obj(data):map("0",data);
+        require(!frames.isEmpty(),"Empty GeckoLib channel "+channel);
+        Runnable rollback=isolate?expressionCheckpoint():null;
+        boolean oldDynamic=dynamic,oldDriven=driven.get(bone),oldScale=scales.get(bone);
+        double oldLength=length;
+        try {
+            for(var frame:frames.entrySet()) {
+                Object s=frame.getValue();
+                var k=s instanceof Map?obj(s):map("vector",s);
+                Object v=k.getOrDefault("vector",k.getOrDefault("post",k.get("pre")));
+                require(v!=null,"Unsupported GeckoLib key "+k);
+                key(bone,channel,num(frame.getKey()),k.getOrDefault("pre",v),k.getOrDefault("post",v),
+                    str(k,"lerp_mode",at==9?"step":"linear"),true,params,k);
+            }
+            var keys=tracks.get(id);
+            keys.sort(KEY_TIME);
+            for(int i=1;i<keys.size();i++) require(keys.get(i-1).time!=keys.get(i).time,"Duplicate key at "+keys.get(i).time);
+        } catch(IllegalArgumentException failure) {
+            if(rollback!=null) {
+                rollback.run();
+                dynamic=oldDynamic;
+                length=oldLength;
+                driven.set(bone,oldDriven);
+                scales.set(bone,oldScale);
+                tracks.remove(id);
+            }
+            // Keep attempted keys charged to the per-clip safety budget.
+            throw failure;
+        }
+    }
+    private void readEvents(Map<String,Object> clip) {
+        for(String kind:List.of("particle_effects","sound_effects","timeline")) {
+            for(var entry:sub(clip,kind).entrySet()) {
+                Budget.poll();
+                double t=num(entry.getKey());
+                require(t>=0 && t<=3600 && (declared==0 || t<=declared),"Event outside clip "+name);
+                if(declared==0) length=Math.max(length,t);
+                Object value=entry.getValue();
+                for(Object item:value instanceof List?list(value):Collections.singletonList(value)) {
+                    require(events.size()<4096 && item!=null,"Invalid or excessive events");
+                    if(runtime!=null) runtimeEvents.add(RuntimeAnimation.geckoEvent(t,kind,item));
+                    events.add(new Event(t,kind,compactJson(item)));
+                }
+            }
+        }
+        events.sort(Comparator.comparingDouble(Event::seconds));
+    }
+    static void gecko(Scene scene,Map<String,Object> doc,Map<String,Object> options) {
+        geckoClips(scene,sub(doc,"animations"),options,new Bindings(scene));
+    }
+    static void geckoClips(Scene scene,Map<String,Object> source,Map<String,Object> options,Bindings bindings) {
+        require(!source.isEmpty(),"Animation sidecar is missing animations");
+        require(source.size()<=256,"Animation clip limit");
+        if(scene.sourceClips==0) scene.sourceClips=source.size();
+        boolean missing=skip(options,"missing_bones"),invalid=skip(options,"invalid_tracks"),reject=skip(options,"invalid_clips");
+        var params=sub(options,"molang");
+        int initial=scene.clips.size(),trackBudget=0;
+        for(var item:source.entrySet()) {
+            Budget.poll();
+            String name=item.getKey();
+            require(!scene.clips.containsKey(name),"Duplicate animation "+name);
+            var failures=new ArrayList<String>();
+            var absent=new LinkedHashSet<String>();
+            int total=0,bound=0;
+            try {
+                var clip=obj(item.getValue());
+                var bones=sub(clip,"bones");
+                for(var channels:bones.values()) total+=channels instanceof Map?obj(channels).size():1;
+                trackBudget+=total;
+                require(trackBudget<=100000,"Gecko channel budget exceeded");
+                String loop=str(clip,"loop","false");
+                require(Set.of("true","false","loop","hold","hold_on_last_frame","once").contains(loop),
+                    "Unsupported GeckoLib loop mode "+loop);
+                for(String property:List.of("anim_time_update","blend_weight","start_delay","loop_delay"))
+                    require(!clip.containsKey(property) || property.equals("blend_weight") &&
+                        RuntimeAnimation.enabled(options),"Unsupported GeckoLib property "+property);
+                var a=new Animation(name,get(clip,"animation_length",0),Set.of("true","loop").contains(loop)?"loop":
+                    Set.of("hold","hold_on_last_frame").contains(loop)?"hold":"once");
+                a.runtime(options,clip);
+                a.readEvents(clip);
+                for(var entry:bones.entrySet()) {
+                    Budget.poll();
+                    String label=entry.getKey();
+                    int bone;
+                    try { bone=bindings.resolve(label); }
+                    catch(IllegalArgumentException failure) {
+                        if(!missing) throw failure;
+                        absent.add(label);
+                        failures.add(failure.getMessage());
+                        continue;
+                    }
+                    for(var track:obj(entry.getValue()).entrySet()) {
+                        try {
+                            a.channel(bone,track.getKey(),track.getValue(),params,invalid);
+                            bound++;
+                        } catch(IllegalArgumentException failure) {
+                            String why=label+"/"+track.getKey()+": "+failure.getMessage();
+                            if(!invalid || a.keyCount>50000) throw new IllegalArgumentException(why,failure);
+                            failures.add(why);
+                        }
+                    }
+                }
+                require(total==0 || bound>0,"No usable tracks after binding");
+                if(a.length==0 && a.dynamic) {
+                    a.length=2;
+                    scene.warnings.add("Assuming 2 second expression period for "+a.name);
+                }
+                if(!failures.isEmpty()) scene.warnings.add("Partial clip "+name+" ("+bound+"/"+total+"): "+failures.getFirst());
+                scene.clips.put(name,a);
+            } catch(IllegalArgumentException failure) {
+                if(!reject || trackBudget>100000) throw new IllegalArgumentException("Clip "+scene.context(name)+": "+failure.getMessage(),failure);
+                bound=0;
+                failures.add(failure.getMessage());
+                scene.warnings.add("Skipped clip "+name+": "+failure.getMessage());
+            }
+            require(scene.clips.size()<=256,"Animation clip limit");
+            scene.bindings.add(map("clip",name,"tracks",total,"bound",bound,"imported",scene.clips.containsKey(name),
+                "missing",List.copyOf(absent),"issues",failures));
+        }
+        if(scene.clips.size()==initial) throw new IllegalArgumentException("No usable GeckoLib clips: "+scene.warnings.getLast());
     }
     static void visibility(Scene scene,Map<String,Object> options) {
-        if(!options.containsKey("visibility")) return;
+        if(!options.containsKey("visibility") || sub(options,"visibility").isEmpty()) return;
         var bindings=new Bindings(scene);
-        sub(options,"visibility").forEach((clip,bones)->{
-            Animation a=scene.clips.get(clip);
-            require(a!=null,"Unknown visibility clip "+clip);
-            obj(bones).forEach((name,times)->{
-                int bone=bindings.resolve(name);
-                obj(times).forEach((t,shown)->{
-                    require(num(t)<=a.length,"Visibility outside clip");
-                    int x=(boolean)shown?1:0;
-                    a.key(bone,"visible",num(t),x,x,"step",false,Map.of());
-                });
-            });
+        sub(options,"visibility").forEach((clip,bones)->visibilityClip(scene,bindings,clip,bones));
+    }
+    static void visibilityClip(Scene scene,Bindings bindings,String clip,Object bones) {
+        Animation a=scene.clips.get(clip);
+        require(a!=null,"Unknown visibility clip "+clip+" in "+scene.context(clip));
+        String track="";
+        try {
+            for(var entry:obj(bones).entrySet()) {
+                track=entry.getKey();
+                int bone=bindings.resolve(track);
+                for(var key:obj(entry.getValue()).entrySet()) {
+                    double time=num(key.getKey());
+                    require(time<=a.length && time>=0,"Visibility outside clip");
+                    require(key.getValue() instanceof Boolean,"Expected boolean visibility at "+time);
+                    int x=(boolean)key.getValue()?1:0;
+                    a.key(bone,"visible",time,x,x,"step",false,Map.of());
+                }
+            }
             a.finishTracks();
-        });
+        } catch(IllegalArgumentException failure) {
+            throw new IllegalArgumentException(scene.context(clip)+" visibility/"+track+": "+failure.getMessage(),failure);
+        }
     }
     static void courier(Scene scene) {
         Animation a=new Animation("hover",2.4,"loop");
@@ -263,34 +544,22 @@ public final class Animation {
         }
         length=Math.max(length,l.clip.length/l.speed);
     }
+    public static List<Animation> selectedMetadata(Scene scene,Map<String,Object> options) {
+        var view=new Scene();
+        view.clips.putAll(scene.clips);
+        view.importPlan=scene.importPlan;
+        view.attachments.addAll(scene.attachments);
+        return select(view,options);
+    }
     public static List<Animation> select(Scene scene,Map<String,Object> options) {
-        var names=scene.clips.keySet();
-        String fallback=names.stream().filter(n->n.toLowerCase(Locale.ROOT).matches("(.*\\.)?idle"))
-            .findFirst().orElse(names.stream().findFirst().orElse("static"));
-        Object choice=options.getOrDefault("animation",fallback);
-        String first=null;
-        for(var candidate:choice instanceof List?list(choice):List.of(choice)) {
-            String n=candidate.toString();
-            if(names.contains(n) || n.equals("static")) { first=n; break; }
-            var matches=names.stream().filter(v->v.substring(v.lastIndexOf('.')+1).equalsIgnoreCase(n)).toList();
-            if(matches.size()==1) { first=matches.getFirst(); break; }
-        }
-        require(first!=null,"Missing clip "+choice);
-        var configs=new LinkedHashMap<String,Map<String,Object>>();
-        configs.put(first,options);
-        for(Object raw:"all".equals(options.get("animations"))?names:rows(options,"animations")) {
-            Map<String,Object> settings=raw instanceof Map?obj(raw):map("animation",raw);
-            String name=str(settings,"animation","");
-            require(settings.size()==1 || !configs.containsKey(name),"Duplicate configured clip "+name);
-            configs.putIfAbsent(name,settings);
-        }
-        require(configs.size()<=16,"More than 16 clips");
+        var configs=AnimationPlan.select(scene,options).actions;
         var out=new ArrayList<Animation>();
         configs.forEach((name,cfg)->{
             Animation original=name.equals("static")?bind():scene.clips.get(name);
             require(original!=null,"Missing clip "+name);
             var clip=new Animation(name,0,str(cfg,"loop_mode",str(options,"loop_mode",original.mode)));
             clip.layer(new Layer(original,0,1,1,false,1,0,clip.mode.equals("loop")));
+            clip.events.addAll(original.events);
             require(rows(cfg,"layers").size()<=32 && rows(cfg,"blend").size()<=32,"Too many animation layers");
             for(Object n:rows(cfg,"layers")) {
                 require(!name.equals(n),"Duplicate layer "+n);
@@ -326,8 +595,52 @@ public final class Animation {
         });
         return out;
     }
+    boolean globalRotation(int bone) { return global.get(bone); }
     boolean moves(int bone) {
         return bone>=0 && (global.get(bone) || driven.get(bone));
+    }
+    /** Evaluation-only copy. Resolve attachment offsets once, keep only channels in the requested ancestry.
+     * Keys and compiled expressions are immutable. Never retain the source scene or the other channels. */
+    private record MountedClip(Animation source,int shift) {}
+    static List<Animation> project(List<Animation> actions,int[] index) {
+        // Multiple blends and exported actions can share the same source channel arrays.
+        // An attachment shift changes the channel-to-bone mapping, so it belongs in the key.
+        var shared=new HashMap<MountedClip,Animation>();
+        return actions.stream().map(action->action.project(index,shared)).toList();
+    }
+    private Animation channels(int[] index,int shift) {
+        var selected=new Animation(name,length,mode);
+        for(var entry:tracks.entrySet()) {
+            Budget.poll();
+            var channel=entry.getKey();
+            int bone=index[shift+channel.bone];
+            if(bone<0) continue;
+            if(smooth.get(channel.bone)) selected.smooth.set(bone);
+            selected.tracks.put(new Channel(bone,channel.offset),List.copyOf(entry.getValue()));
+        }
+        return selected;
+    }
+    private Animation project(int[] index,Map<MountedClip,Animation> shared) {
+        var result=new Animation(name,length,mode);
+        result.events.addAll(events);
+        result.inputs.putAll(molangInputs());
+        for(int i=global.nextSetBit(0);i>=0;i=global.nextSetBit(i+1)) {
+            if(index[i]<0) continue;
+            result.global.set(index[i]);
+            Integer mount=mounts.get(i);
+            if(mount!=null) {
+                require(index[mount]>=0,"Missing mount in bone ancestry");
+                result.mounts.put(index[i],index[mount]);
+            }
+        }
+        for(var layer:layers) {
+            Budget.poll();
+            var selected=shared.computeIfAbsent(new MountedClip(layer.clip,layer.shift),
+                key->key.source.channels(index,key.shift));
+            if(!selected.tracks.isEmpty()) result.layers.add(new Layer(selected,0,layer.gain,layer.weight,
+                layer.override,layer.speed,layer.offset,layer.loop));
+        }
+        return result;
     }
     void scaleBones(BitSet output,int shift) {
         for(int i=scales.nextSetBit(0);i>=0;i=scales.nextSetBit(i+1)) output.set(i+shift);
@@ -458,13 +771,13 @@ public final class Animation {
     }
     private double sample(List<Key> track,double t,int i) {
         int right=upperBound(track,t);
-        return sample(track,right,track.get(right-1),right==track.size()?null:track.get(right),t,t,i);
+        return sample(track,right,track.get(right-1),right==track.size()?null:track.get(right),t,t,i,null);
     }
-    private double sample(List<Key> track,int right,Key a,Key b,double t,double life,int i) {
-        if(a==null) return b.pre[i].at(t,life);
-        double u=a.post[i].at(t,life);
+    private double sample(List<Key> track,int right,Key a,Key b,double t,double life,int i,Molang.Runtime runtime) {
+        if(a==null) return b.pre[i].at(t,life,runtime);
+        double u=a.post[i].at(t,life,runtime);
         if(b==null) return u;
-        double f=(t-a.time)/(b.time-a.time),v=b.pre[i].at(t,life);
+        double f=(t-a.time)/(b.time-a.time),v=b.pre[i].at(t,life,runtime);
         if(b.easing!=null && !b.easing.curve().equals("catmullrom")) return u+(v-u)*b.easing.at(f);
         if(a.mode.equals("step")) return u;
         if(!a.mode.equals("catmullrom") && !b.mode.equals("catmullrom") && b.easing==null) {
@@ -486,15 +799,16 @@ public final class Animation {
             if(prev<0) prev=track.size()-2;
             if(next>=track.size()) next=1;
         }
-        double p=prev<0 || a.pre!=a.post?u:track.get(prev).post[i].at(t,life);
-        double q=next>=track.size() || b.pre!=b.post?v:track.get(next).pre[i].at(t,life);
+        double p=prev<0 || a.pre!=a.post?u:track.get(prev).post[i].at(t,life,runtime);
+        double q=next>=track.size() || b.pre!=b.post?v:track.get(next).pre[i].at(t,life,runtime);
         return u+.5*f*(v-p+f*(2*p-5*u+4*v-q+f*(3*(u-v)+q-p)));
     }
     public static final class Pose {
         public final double[] matrix;
         public final boolean[] shown;
         private final int[] active;
-        private final double[] state,local=new double[12],tmp=new double[3];
+        final double[] state;
+        private final double[] local=new double[12],tmp=new double[3];
         private final double[] quatA=new double[4],quatB=new double[4],spin=new double[12];
         private final double[] orient=new double[12],frame=new double[9],zero=new double[3];
         public Pose(Scene scene) { this(scene,null); }
@@ -505,6 +819,17 @@ public final class Animation {
         int size() { return active==null?shown.length:active.length; }
     }
     public void pose(Scene scene,double t,Pose out) {
+        pose(scene,t,out,null);
+    }
+    /** CPU sampling only. A provider never changes the baked resource-pack tracks. */
+    public void pose(Scene scene,double t,Pose out,Molang.Runtime runtime) {
+        local(scene,t,out,runtime);
+        compose(scene,out);
+    }
+    void local(Scene scene,double t,Pose out,Molang.Runtime runtime) {
+        evaluateLocal(scene,t,t,out,runtime,false);
+    }
+    void evaluateLocal(Scene scene,double t,double life,Pose out,Molang.Runtime runtime,boolean instance) {
         var state=out.state;
         int n=out.size();
         for(int j=0;j<n;j++) {
@@ -512,9 +837,59 @@ public final class Animation {
             System.arraycopy(scene.bones.get(i).rotation(),0,state,i*10,3);
             Arrays.fill(state,i*10+3,i*10+6,0);
             Arrays.fill(state,i*10+6,i*10+10,1);
+            if(scene.initiallyHidden.get(i)) state[i*10+9]=-1;
         }
-        for(var layer:layers) layer.clip.apply(scene,layer.local(t,length),t*layer.speed+layer.offset,out,layer);
-        if(layers.isEmpty() && !tracks.isEmpty()) apply(scene,t,t,out,new Layer(this,0,1,1,false,1,0,false));
+        for(int i=0;i<layers.size();i++) {
+            var layer=layers.get(i);
+            double local=layer.local(t,length);
+            // The instance mixer consumes the primary weight once for the whole track.
+            // Imported blends and attachments have their own clock and weight.
+            double gain=layer.weight;
+            if(instance && i>0) gain*=layer.clip.sourceWeight(local,life,runtime);
+            if(!instance || gain!=0)
+                layer.clip.apply(scene,local,instance?life:t*layer.speed+layer.offset,out,layer,gain,runtime);
+        }
+        if(layers.isEmpty() && !tracks.isEmpty()) apply(scene,t,life,out,new Layer(this,0,1,1,false,1,0,false),1,runtime);
+    }
+    // A CPU layer acts on authored local channels, before parent composition.
+    // The carrier protocol cannot transport arbitrary mixed transforms.
+    // A full transition also returns unkeyed channels to bind.
+    void transition(Animation base,Pose sampled,Pose output,double weight) {
+        require(global.equals(base.global) && mounts.equals(base.mounts),"Cannot transition between different rotation spaces");
+        for(int start=0;start<output.state.length;start+=10) {
+            Affine.blendRotation(output.state,start,sampled.state,weight,output.zero,output.quatA,output.quatB,output.spin);
+            for(int j=start+3;j<start+9;j++) output.state[j]+=(sampled.state[j]-output.state[j])*weight;
+            if(weight>=.5) output.state[start+9]=sampled.state[start+9];
+        }
+    }
+    void mix(Animation base,Pose sampled,Pose output,double weight,BitSet mask,BitSet processed) {
+        processed.clear();
+        for(var layer:layers) for(var c:layer.clip.tracks.keySet()) {
+            int i=c.bone,start=10*i+c.offset;
+            if(mask!=null && !mask.get(i) || processed.get(start)) continue;
+            processed.set(start);
+            if(c.offset==0) require(global.get(i)==base.global.get(i) && Objects.equals(mounts.get(i),base.mounts.get(i)),
+                "Cannot blend global and local rotation spaces");
+            if(c.offset==0) {
+                Affine.blendRotation(output.state,start,sampled.state,weight,output.zero,output.quatA,output.quatB,output.spin);
+            } else if(c.offset==9) {
+                if(weight>=.5) output.state[start]=sampled.state[start];
+            } else for(int j=start;j<start+3;j++)
+                output.state[j]+=(sampled.state[j]-output.state[j])*weight;
+        }
+    }
+    void localRotation(Scene scene,int bone,Pose pose,double[] matrix,double[] quaternion,double[] zero) {
+        int offset=10*bone;
+        Affine.set(matrix,0,zero,pose.state,offset,null);
+        int parent=scene.bones.get(bone).parent();
+        if(parent>=0 && global.get(bone))
+            Affine.global(pose.matrix,12*parent,12*mounts.getOrDefault(bone,-1),matrix,
+                scene.bones.get(bone).pivot(),pose.state,offset,pose.frame);
+        Tape.rotation(matrix,quaternion);
+    }
+    void compose(Scene scene,Pose out) {
+        var state=out.state;
+        int n=out.size();
         for(int j=0;j<n;j++) {
             int i=out.active==null?j:out.active[j];
             var b=scene.bones.get(i);
@@ -526,7 +901,7 @@ public final class Animation {
             out.shown[i]=state[10*i+9]>.5 && (b.parent()<0 || out.shown[b.parent()]);
         }
     }
-    private void apply(Scene scene,double t,double life,Pose out,Layer layer) {
+    private void apply(Scene scene,double t,double life,Pose out,Layer layer,double gain,Molang.Runtime runtime) {
         var state=out.state;
         for(var track:tracks.entrySet()) {
             Channel c=track.getKey();
@@ -536,25 +911,33 @@ public final class Animation {
             int right=upperBound(keys,t);
             Key a=right==0?null:keys.get(right-1);
             Key b=right==keys.size()?null:keys.get(right);
+            if(c.offset==9 && right==0) continue;
             boolean spherical=c.offset==0 && smooth.get(c.bone);
             if(spherical) {
                 if(a==null) a=b;
                 if(b==null) b=a;
                 double f=right==0 || a==b || a.mode.equals("step")?0:(t-a.time)/(b.time-a.time);
                 Affine.slerp(rotation,right==0?a.pre:a.post,b.pre,t,life,f,out.tmp,0,
-                    out.quatA,out.quatB,out.spin,out.local,out.orient,out.zero);
+                    out.quatA,out.quatB,out.spin,out.local,out.orient,out.zero,runtime);
             }
             for(int j=0;j<(c.offset==9?1:3);j++) {
                 int k=bone*10+c.offset+j;
-                double value=spherical?out.tmp[j]-rotation[j]:sample(keys,right,a,b,t,life,j);
+                double value;
+                try { value=spherical?out.tmp[j]-rotation[j]:sample(keys,right,a,b,t,life,j,runtime); }
+                catch(IllegalArgumentException invalid) {
+                    throw new IllegalArgumentException(name+" / "+scene.bones.get(bone).name()+" / "+
+                        switch(c.offset) {case 0->"rotation";case 3->"position";case 6->"scale";default->"visible";}+
+                        "."+AXIS[j]+": "+invalid.getMessage(),invalid);
+                }
                 if(c.offset==3) value*=layer.gain;
                 require(Double.isFinite(value),"Non-finite animation");
                 if(c.offset==9) {
-                    if(layer.override && layer.weight>=.5) state[k]=value;
-                    else if(layer.weight>0 && value<=.5) state[k]=0;
-                } else if(layer.override) state[k]+=(value+(c.offset==0?rotation[j]:0)-state[k])*layer.weight;
-                else if(c.offset==6) state[k]*=1+(value-1)*layer.weight;
-                else state[k]+=value*layer.weight;
+                    if(layer.override && gain>=.5) state[k]=value;
+                    else if(gain>0 && value<=.5) state[k]=0;
+                    else if(gain>0 && state[k]<0) state[k]=value;
+                } else if(layer.override) state[k]+=(value+(c.offset==0?rotation[j]:0)-state[k])*gain;
+                else if(c.offset==6) state[k]*=1+(value-1)*gain;
+                else state[k]+=value*gain;
             }
         }
     }

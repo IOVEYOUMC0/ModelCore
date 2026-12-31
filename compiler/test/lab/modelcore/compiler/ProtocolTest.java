@@ -38,6 +38,171 @@ class ProtocolTest {
     static int word(BufferedImage image,int at) {
         return texel(image,at%image.getWidth(),2+at/image.getWidth());
     }
+    private static double fitAxis(BufferedImage image,int at,int axis) {
+        int high=(word(image,at)>>(8*axis))&255,low=(word(image,at+1)>>(8*axis))&255;
+        return (high*256+low-32768)/512.;
+    }
+    private static Scene fitScene(int count) {
+        var scene=new Scene();
+        var image=new BufferedImage(1,1,BufferedImage.TYPE_INT_ARGB);
+        image.setRGB(0,0,0xffffffff);
+        scene.textures.add(new Scene.Texture(image,1,1,1,0));
+        var faces=new Scene.Face[6];
+        Arrays.fill(faces,new Scene.Face(0,new double[]{0,0,1,1},0));
+        var identity=Affine.rotation(new double[3],new double[3]);
+        for(int i=0;i<count;i++) {
+            String id="part"+i;
+            scene.bones.add(new Scene.Bone(id,id,-1,new double[]{i==1?1000:1,2,3},new double[3]));
+            scene.boxes.add(new Scene.Box(i,new double[]{8*i,0,0},new double[]{1,1,1},identity,faces,false));
+        }
+        return scene;
+    }
+    @Test void viewportFitCombinesOnlyTheSameBoneAndRetainsDistantPivots() {
+        var scene=fitScene(2);
+        var box=scene.boxes.getFirst();
+        scene.boxes.add(new Scene.Box(0,new double[]{-4,0,0},box.half(),box.transform(),box.faces(),false));
+        var options=map("component_selection",true,"menu_viewports",List.of(map("id","plain")));
+        var product=new RayTile(scene,options,budget).compile("fit");
+        var image=product.image();
+        int base=texel(image,52,0);
+        assertEquals(2,word(image,base));
+        assertEquals(1,product.report().get("instances"));
+        double[] centre=vec(product.report().get("centre"),3);
+        double unit=num(product.report().get("unit"));
+        for(int i=0;i<2;i++) {
+            int at=base+1+8*i,ref=word(image,at+1),shift=ref>>8;
+            assertEquals(((i+1)<<11)|(1<<i),word(image,at));
+            assertEquals(0,ref&255);
+            assertEquals(i==1,shift>0);
+            double lo=((i==0?-5:7)-centre[0])*unit,hi=((i==0?1:9)-centre[0])*unit;
+            assertTrue(fitAxis(image,at+2,0)<=lo && fitAxis(image,at+4,0)>=hi);
+            assertEquals(lo,fitAxis(image,at+2,0),.01);
+            assertEquals(hi,fitAxis(image,at+4,0),.01);
+            for(int k=0;k<3;k++) {
+                double pivot=scene.bones.get(i).pivot()[k];
+                assertEquals((pivot-centre[k])*unit,Math.scalb(fitAxis(image,at+6,k),shift),Math.scalb(1./1024,shift));
+            }
+        }
+    }
+    @Test void viewportFitReusesAnimatedInstanceAndItsHiddenWindows() {
+        var scene=fitScene(2);
+        var track=map("position",map("0",List.of(0,0,0),"1",List.of(4,0,0)));
+        Animation.gecko(scene,map("animations",map("idle",map("animation_length",1,"bones",map("part1",track)))),map());
+        Animation.visibility(scene,map("visibility",map("idle",map("part1",map("0",true,"0.5",false,"0.75",true)))));
+        var options=map("menu_viewports",List.of(map("id","plain")));
+        var image=new RayTile(scene,options,budget).compile("fit").image();
+        int base=texel(image,52,0),clip=texel(image,8,0),dir=word(image,clip+2);
+        assertEquals(2,word(image,base));
+        assertEquals(0,word(image,base+9)); // selection is optional
+        assertEquals(0,word(image,base+2)&255);
+        int instance=word(image,base+10)&255;
+        assertEquals(1,instance);
+        int windows=word(image,clip+1)&65535;
+        int info=dir+3+instance*2;
+        assertEquals(1,word(image,info)>>12);
+        assertEquals(15,word(image,info+6*(windows/2))>>12);
+        assertEquals(1,word(image,info+6*(windows*3/4))>>12);
+    }
+    @Test void viewportFitLimitDoesNotAffectOrdinaryRayTiles() {
+        var scene=fitScene(257);
+        assertEquals(0,texel(new RayTile(scene,map(),budget).compile("large").image(),52,0));
+        var options=map("menu_viewports",List.of(map("id","plain")));
+        var error=assertThrows(IllegalArgumentException.class,()->new RayTile(scene,options,budget).compile("large"));
+        assertTrue(error.getMessage().contains("256 geometry bones"));
+    }
+    @Test void missingTextureDiagnosticsKeepDirectionsPerCube() throws Exception {
+        var front=map("texture",0,"uv",List.of(0,0,1,1));
+        var first=map("east",map(),"up",map(),"north",front,
+            "south",map("texture",null),"down",map("enabled",false));
+        var second=map("west",map(),"north",front);
+        doc.put("elements",List.of(
+            map("uuid","part","name","strap","from",List.of(0,0,0),"to",List.of(1,1,1),"faces",first),
+            map("uuid","other","name","strap","from",List.of(1,0,0),"to",List.of(2,1,1),"faces",second)));
+        doc.put("outliner",List.of("part","other"));
+        var scene=read(map());
+        assertEquals(List.of("Missing cube face texture on strap (east, up)",
+            "Missing cube face texture on strap (west)"),scene.warnings);
+        assertEquals(2,scene.boxes.size());
+        for(var box:scene.boxes) {
+            assertNotNull(box.faces()[Scene.SIDES.indexOf("north")]);
+            assertEquals(1,Arrays.stream(box.faces()).filter(Objects::nonNull).count());
+        }
+    }
+    @Test void constantAndSubTexelUvsStayInsideTheirSourcePixel() throws Exception {
+        var image=ImageIO.read(dir.resolve("a.png").toFile());
+        image.setRGB(2,2,0xff3498de);
+        image.setRGB(3,3,0x80112233);
+        ImageIO.write(image,"png",dir.resolve("a.png").toFile());
+        var faces=map("east",map("texture",0,"uv",List.of(0,0,1,1)),
+            "west",map("texture",0,"uv",List.of(2,2,2,2)),
+            "up",map("texture",0,"uv",List.of(2.99,2.98,2.98,2.99)));
+        doc.put("elements",List.of(map("uuid","part","from",List.of(0,0,0),"to",List.of(4,4,4),"faces",faces)));
+        doc.put("resolution",map("width",4,"height",4));
+        for(boolean sliver:new boolean[]{true,false}) {
+            if(!sliver) faces.remove("up");
+            var tile=new RayTile(read(map()),map(),budget).compile("sample").image();
+            int header=texel(tile,3,0),row=header&65535,shift=header>>>16;
+            int at=texel(tile,5,0);
+            for(int i=3;i<=(sliver?6:4);i++) {
+                int uv=word(tile,at+i);
+                int u=((uv&255)|((uv>>8)&3840))>>shift,v=(((uv>>8)&255)|((uv>>12)&3840))>>shift;
+                assertEquals(2,u);
+                assertEquals(2,v);
+                assertTrue(row+v<tile.getHeight()-1);
+                assertEquals(0xff3498de,tile.getRGB(u,row+v));
+            }
+        }
+    }
+    @Test void onlyCompleteOpaqueBoxesSkipFaceLookups() throws Exception {
+        var faces=map();
+        for(String side:Scene.SIDES) faces.put(side,map("texture",0,"uv",List.of(0,0,4,4)));
+        doc.put("resolution",map("width",4,"height",4));
+        doc.put("elements",List.of(map("uuid","part","from",List.of(0,0,0),"to",List.of(4,4,4),"faces",faces)));
+        var image=ImageIO.read(dir.resolve("a.png").toFile());
+        for(int alpha:new int[]{255,0,200,255}) {
+            image.setRGB(0,0,alpha<<24);
+            ImageIO.write(image,"png",dir.resolve("a.png").toFile());
+            var tile=new RayTile(read(map()),map(),budget).compile("faces").image();
+            assertEquals(alpha==255 && faces.size()==6,(word(tile,4)&(1<<20))!=0);
+            if(alpha==200) faces.remove("down");
+        }
+    }
+    @Test void triangleUvAtBottomAndSliverOnRightNeverReadTheNextIsland() throws Exception {
+        var uv=sub(sub(sub(mesh,"faces"),"face"),"uv");
+        // Both triangles span a sliver in U, regardless of the chosen diagonal.
+        for(String corner:List.of("a","b","c","d"))
+            uv.put(corner,List.of(corner.equals("b") || corner.equals("d")?3.98:3.99,4));
+        doc.put("resolution",map("width",4,"height",4));
+        var tile=new RayTile(read(map()),map(),budget).compile("edge").image();
+        int header=texel(tile,3,0),row=header&65535,scale=1<<(header>>>16);
+        assertEquals(0xff112233,tile.getRGB(0,row));
+        for(int i:new int[]{0,7}) {
+            int ref=word(tile,i+4);
+            assertEquals(0,ref&(1<<20));
+            int at=texel(tile,5,0)+(ref&262143);
+            for(int k=1;k<=3;k++) assertEquals(Tape.rgb(scale-1,scale/2,0),word(tile,at+k));
+        }
+    }
+    @Test void aliasedOpaqueMaterialsAndFlipbooksPreserveV5Flags() throws Exception {
+        var faces=map();
+        for(String side:Scene.SIDES) faces.put(side,map("texture",0,"uv",List.of(0,0,4,2)));
+        doc.put("resolution",map("width",4,"height",4));
+        doc.put("elements",List.of(
+            map("uuid","a","from",List.of(0,0,0),"to",List.of(2,2,2),"faces",faces),
+            map("uuid","b","from",List.of(4,0,0),"to",List.of(6,2,2),"faces",faces)));
+        doc.put("outliner",List.of("a","b"));
+        for(boolean animated:new boolean[]{false,true}) {
+            if(animated) Files.writeString(dir.resolve("a.png.mcmeta"),json(map("animation",map("height",2))));
+            var scene=read(map());
+            assertEquals(animated?2:1,scene.textures.getFirst().frames());
+            var tile=new RayTile(scene,map(),budget).compile("shared").image();
+            int ref=word(tile,4);
+            assertEquals(ref,word(tile,9));
+            assertEquals(!animated,(ref&(1<<20))!=0);
+            int header=word(tile,texel(tile,5,0)+(ref&262143));
+            assertEquals(animated?1:0,(header>>19)&3);
+        }
+    }
     @Test void triangles() throws Exception {
         var scene=read(map());
         assertEquals(2,scene.triangles.size());
@@ -83,6 +248,18 @@ class ProtocolTest {
         for(int i=0;i<count;i++) assertEquals(2,(word(tile,7*i+4)>>18)&3);
         assertEquals(0,budget.reserved());
     }
+    @Test void uniformKeysCanUseTheNextWindowBoundaryWithoutDroppingKeys() throws Exception {
+        var position=new LinkedHashMap<String,Object>();
+        for(int i=0;i<=9;i++) position.put(Double.toString(i/24.),List.of(i%2,0,0));
+        var clip=map("animation_length",9/24.,"bones",map("root",map("position",position)));
+        Files.writeString(dir.resolve("test.animation.json"),json(map("animations",map("move",clip))));
+        var options=map("animations","all");
+        var product=new RayTile(read(options),options,budget).compile("uniform");
+        var image=product.image();
+        assertEquals(3,word(image,texel(image,8,0)+1)&65535);
+        assertTrue(get(sub(product.report(),"pose"),"max_error",1)<=.05);
+    }
+
     @Test void longDuplicateClipsShareExactEndpoints() throws Exception {
         var position=map("0",List.of(0,0,0),"120",List.of(8,0,0));
         var clip=map("animation_length",120,"bones",map("root",map("position",position)));
@@ -150,6 +327,30 @@ class ProtocolTest {
         assertEquals(15,word(image,dir+4*4+3)>>12);
         assertEquals(0,word(image,dir+4*2+3)&4095);
     }
+    @Test void decimalStepUsesExactInteriorHoldNodes() throws Exception {
+        var position=map("0",List.of(0,0,0),"0.4167",map("pre",List.of(0,0,0),"post",List.of(3,0,0)));
+        var clip=map("animation_length",1,"bones",map("root",map("position",position)));
+        Files.writeString(dir.resolve("test.animation.json"),json(map("animations",map("idle",clip))));
+        var scene=read(map());
+        var product=new RayTile(scene,map(),budget).compile("decimal");
+        var image=product.image();
+        int table=texel(image,8,0),dir=word(image,table+2),windows=word(image,table+1)&65535;
+        int window=4167*windows/10000;
+        int entry=dir+window*4+2,count=word(image,entry+1)&4095;
+        assertTrue(count>0);
+        assertEquals(0,4167L*windows*count%10000);
+        int change=(int)(4167L*windows*count/10000)-window*count;
+        assertTrue(change>0 && change<count);
+        assertNotEquals(0,word(image,word(image,entry)+4*change-1)&(1<<23));
+        assertThrows(IllegalArgumentException.class,()->new RayTile(scene,map("sample_budget",30),budget));
+    }
+    @Test void staticBindDoesNotAdvertiseAnimatedContent() throws Exception {
+        var options=map("animation","static");
+        var caps=sub(new RayTile(read(options),options,budget).compile("still").report(),"capabilities");
+        assertEquals(false,caps.get("animated"));
+        assertEquals(true,caps.get("supports_animation"));
+    }
+
     @Test void bezierExtremumAndMixedLayers() throws Exception {
         var key0=map("channel","position","time",0,"interpolation","bezier","data_points",List.of(0),
             "bezier_right_time",List.of(.1,.1,.1),"bezier_right_value",List.of(0,2,0));
@@ -183,6 +384,18 @@ class ProtocolTest {
             assertTrue(failed.getMessage().contains("Cannot represent bone"),failed.getMessage());
         }
         assertEquals(0,budget.reserved());
+    }
+    @Test void roundingCannotCollapseAThinReflectedNode() throws Exception {
+        var clip=map("animation_length",1,"bones",map("root",map("scale",List.of(1,-.000035,1))));
+        Files.writeString(dir.resolve("test.animation.json"),json(map("animations",map("idle",clip))));
+        var product=new RayTile(read(map()),map(),budget).compile("thin");
+        var image=product.image();
+        int dir=word(image,texel(image,8,0)+2);
+        assertEquals(2,word(image,dir+3)>>12);
+        int row=word(image,dir+2)+4;
+        int yy=(word(image,row)&0xff00)|((word(image,row+1)>>8)&255);
+        assertEquals(32767,yy);
+        assertTrue(get(sub(product.report(),"pose"),"max_error",1)<=.05);
     }
     @Test void reflectedAndSingularAffinePoses() throws Exception {
         var clip=map("animation_length",1,"bones",map("root",map("scale",

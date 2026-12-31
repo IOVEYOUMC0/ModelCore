@@ -52,6 +52,10 @@ uniform sampler2D LAB_ATLAS;
 // Copies, because a foreign name could also be the name of a local variable of the renderer.
 mat4 labProjection;
 mat4 labModelview;
+vec3 labLayerLight(vec4 labPaint,vec3 labFace,int labMode){
+    if(labMode==1)return labPaint.rgb*LAB_LIGHT.rgb;
+    return minecraft_mix_light(Light0_Direction,Light1_Direction,labFace,labPaint).rgb*LAB_LIGHT.rgb;
+}
 #include <modelcore:world_fragment.glsl>
 #include <modelcore:telemetry.glsl>
 // Everything declared here starts with lab. A LAB_ binding may expand to any other name, and a local variable of that name would hide it.
@@ -65,16 +69,10 @@ void main(){
             labBaseMain();
             return;
         }
-        vec3 labPoint,labNormal;
+        vec3 labPoint;
         vec4 labPixel;
-        bool labGlow;
-        if(!labWorld(labPoint,labNormal,labPixel,labGlow))discard;
+        if(!labWorld(labPoint,labPixel))discard;
         gl_FragDepth=labDepth(labPoint);
-        if(!labGlow){
-            int lighting=labLightingMode();
-            if(lighting==1)labPixel.rgb*=LAB_LIGHT.rgb;
-            else labPixel.rgb=minecraft_mix_light(Light0_Direction,Light1_Direction,labNormal,labPixel).rgb*LAB_LIGHT.rgb;
-        }
         labPixel.rgb=mix(LAB_OVERLAY.rgb,labPixel.rgb,LAB_OVERLAY.a);
         LAB_OUTPUT=apply_fog(labPixel*LAB_MODULATOR,fog_spherical_distance(labPoint),fog_cylindrical_distance(labPoint),
             FogEnvironmentalStart,FogEnvironmentalEnd,FogRenderDistanceStart,FogRenderDistanceEnd,FogColor);

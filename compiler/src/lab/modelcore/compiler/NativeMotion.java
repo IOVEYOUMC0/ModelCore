@@ -48,8 +48,8 @@ public final class NativeMotion {
 
     public static Plan plan(Scene scene,Map<String,Object> options,Policy policy,Budget budget) {
         try(var reserve=budget.reserve(skeletonBytes(scene))) {
-            var clips=Animation.select(scene,options);
-            var skeleton=fold(scene,clips,budget);
+            var clips=NativeBank.planningClips(scene,options,Animation.select(scene,options));
+            var skeleton=fold(scene,clips,budget,NativeControls.plan(scene,options,clips));
             Plan plan=plan(skeleton,options,policy,budget,false,clips);
             if(skeleton.scene==scene) return plan;
             // Public group membership always uses the caller's original bone indices.
@@ -62,16 +62,19 @@ public final class NativeMotion {
             return new Plan(List.copyOf(groups),policy,plan.samples,plan.scaled);
         }
     }
-    record Skeleton(Scene scene,int[] active) {}
+    record Skeleton(Scene scene,int[] active,NativeControls.Plan controls) {}
     static long skeletonBytes(Scene scene) {
         return 256L*(scene.bones.size()+ (long)scene.boxes.size());
     }
     /** Collapse only constant rigid subtrees. The original scene is also used by Ray.
      * Keep source indices for animation layers, mount frames and the exported cube lists. */
     static Skeleton fold(Scene scene,List<Animation> clips,Budget budget) {
+        return fold(scene,clips,budget,null);
+    }
+    static Skeleton fold(Scene scene,List<Animation> clips,Budget budget,NativeControls.Plan controls) {
         require(scene.triangles.isEmpty() && !scene.boxes.isEmpty(),"Native groups require cuboids");
         int n=scene.bones.size();
-        var keep=new BitSet(n);
+        var keep=controls==null?new BitSet(n):(BitSet)controls.keep.clone();
         var scaled=new BitSet(n);
         for(var clip:clips) clip.scaleBones(scaled,0);
         for(int i=0;i<n;i++) {
@@ -86,7 +89,7 @@ public final class NativeMotion {
             int parent=scene.bones.get(i).parent();
             if(parent>=0) keep.set(parent);
         }
-        if(keep.cardinality()==n) return new Skeleton(scene,null);
+        if(keep.cardinality()==n) return new Skeleton(scene,null,controls);
         var folded=new Scene();
         folded.bones.addAll(scene.bones);
         folded.textures.addAll(scene.textures);
@@ -112,7 +115,7 @@ public final class NativeMotion {
                 folded.boxes.add(new Scene.Box(owner[bone],box.centre(),box.half(),transform,box.faces(),box.glow()));
             }
         }
-        return new Skeleton(folded,keep.stream().toArray());
+        return new Skeleton(folded,keep.stream().toArray(),controls);
     }
     static Plan plan(Skeleton skeleton,Map<String,Object> options,Policy policy,Budget budget,boolean export,List<Animation> clips) {
         Scene scene=skeleton.scene;
@@ -121,9 +124,21 @@ public final class NativeMotion {
             double tolerance=Data.get(options,"native_group_error",0);
             require(tolerance>=0 && tolerance<=.05,"native_group_error must be 0..0.05 author pixels");
             var planner=new NativeMotion(scene,budget,tolerance,skeleton.active);
+            // Class refinement can split but never merge these initial control partitions.
+            // Equal motion in every authored clip must not fuse independently controllable parts.
+            if(skeleton.controls!=null) {
+                var first=new HashMap<Integer,Integer>();
+                for(int i=0;i<planner.bones.length;i++) {
+                    int control=skeleton.controls.sourceOwner(planner.bones[i]);
+                    // -1 is one ordinary partition too. Exporting a locator must not
+                    // turn every unrelated rigid bone into a separate display.
+                    first.putIfAbsent(control,i);
+                    planner.owner[i]=first.get(control);
+                }
+            }
             planner.export=export;
             for(var clip:clips) {
-                if(export) require(clip.jumps().length==0,"Native motion cannot interpolate jumps in "+clip.name);
+                if(export && !RuntimeAnimation.enabled(options)) require(clip.jumps().length==0,"Native motion cannot interpolate jumps in "+clip.name);
                 planner.sample(clip);
             }
             // Tolerance is non-transitive. After a class splits, its new representative must

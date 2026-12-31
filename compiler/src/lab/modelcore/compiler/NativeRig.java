@@ -13,10 +13,31 @@ public final class NativeRig {
     public static final int SCALED_VERSION=3;
     public static final int MAX_GROUPS=64;
     private final int components;
-    private static final int LIMIT=1<<20;
+    public static final int MAX_TRACK_BYTES=1<<20, MAX_BONE_SAMPLES=1_000_000, MAX_CUBE_SAMPLES=4_000_000;
+    private static final int LIMIT=MAX_TRACK_BYTES;
     private final List<List<Integer>> parts;
     private final List<Clip> clips;
     private final boolean[] moving;
+    private final NativeControls controls;
+    private final RuntimeAnimation runtimeAnimation;
+    /** Versioned, server-only animation program for this physical page, or null on ordinary rigs. */
+    public RuntimeAnimation runtimeAnimation() { return runtimeAnimation; }
+    /** Null for legacy reports and models that did not opt into runtime bones or locators. */
+    public NativeControls controls() { return controls; }
+    /** Compare the selected rigid motion and logical tracks during catalog replacement.
+     * A controller may read other clips or pages, so it needs full generation equality. */
+    public boolean sameTrack(int clip,NativeRig other,int slot) {
+        return other!=null && runtimeAnimation==null && other.runtimeAnimation==null && samePoseTrack(clip,other,slot);
+    }
+    /** Equivalence for reading a live base pose, never for migrating an animation controller. */
+    public boolean samePoseTrack(int clip,NativeRig other,int slot) {
+        if(other==null || components!=other.components || !parts.equals(other.parts) ||
+                (controls==null)!=(other.controls==null)) return false;
+        var a=clips.get(clip);
+        var b=other.clips.get(slot);
+        return Arrays.equals(a.times,b.times) && Arrays.equals(a.poses,b.poses) &&
+            (controls==null || controls.sameTrack(clip,other.controls,slot));
+    }
     private record Clip(double[] times,float[] poses,boolean[] changes,double speed,double spin,boolean closed,
                         double[] turns,double[] span) {}
 
@@ -80,7 +101,9 @@ public final class NativeRig {
         var c=clips.get(clip);
         return c.speed+radius*c.spin;
     }
-    private NativeRig(List<List<Integer>> parts,List<Clip> clips,boolean[] moving,int components) {
+    private NativeRig(List<List<Integer>> parts,List<Clip> clips,boolean[] moving,int components,NativeControls controls,RuntimeAnimation runtimeAnimation) {
+        this.runtimeAnimation=runtimeAnimation;
+        this.controls=controls;
         this.components=components;
         this.parts=List.copyOf(parts);
         this.clips=List.copyOf(clips);
@@ -213,7 +236,12 @@ public final class NativeRig {
         }
         require(!clips.isEmpty() && clips.size()<=16 && clips.size()==rows(report,"animations").size(),
             "Invalid Native animation count");
-        return new NativeRig(parts,clips,moving,components);
+        var controls=rig.containsKey("controls")
+            ?NativeControls.read(sub(rig,"controls"),parts,clips.size(),remaining):null;
+        boolean runtime=report.containsKey("runtime_animation");
+        require(runtime==sub(rig,"controls").containsKey("independent"),"Invalid runtime animation skeleton");
+        var animation=runtime?RuntimeAnimation.read(report,controls):null;
+        return new NativeRig(parts,clips,moving,components,controls,animation);
     }
     /** Translation in display-local blocks followed by an xyzw quaternion and optional positive xyz scale. */
     public void pose(int clip,int group,double phase,float[] out) {
@@ -243,19 +271,25 @@ public final class NativeRig {
     }
 
     static List<Geometry> bake(Scene source,Map<String,Object> options,Budget budget,Map<String,Object> report) {
+        try(var bank=new NativeBank(source,budget)) { return bake(source,options,budget,report,bank); }
+    }
+    static List<Geometry> bake(Scene source,Map<String,Object> options,Budget budget,Map<String,Object> report,
+                               NativeBank bank) {
         var clips=Animation.select(source,options);
-        require(clips.stream().anyMatch(c->c.length>0),"Native motion requires a timed clip");
-        try(var reserve=budget.reserve((8L<<20)+1024L*source.bones.size()+NativeMotion.skeletonBytes(source))) {
-            var skeleton=NativeMotion.fold(source,clips,budget);
-            var scene=skeleton.scene();
-            var plan=NativeMotion.plan(skeleton,options,NativeMotion.Policy.defaults(),budget,true,clips);
-            require(plan.withinLimit() && !plan.groups().isEmpty(),"Native motion exceeds 64 displays");
-            var pose=new Animation.Pose(scene,skeleton.active());
+        try(var reserve=budget.reserve((8L<<20)+1024L*source.bones.size())) {
+            var page=bank.prepare(options,clips);
+            var controls=page.controls();
+            var layout=page.layout();
+            var scene=layout.scene();
+            var plan=layout.motion();
+            require(plan.withinLimit() && !plan.groups().isEmpty(),"Native motion exceeds 64 displays ("+
+                plan.groups().size()+" groups, runtime_bones="+rows(options,"runtime_bones")+")");
+            var pose=new Animation.Pose(scene,layout.active());
             report.put("native_sampled_bones",pose.size());
-            clips.getFirst().pose(scene,0,pose);
+            layout.bind().pose(scene,0,pose);
             var geometry=new ArrayList<Geometry>();
             for(var box:scene.boxes) geometry.add(new Geometry(box,pose.matrix,12*box.bone()));
-            var encoder=new Encoder(scene,options,plan,pose,budget);
+            var encoder=new Encoder(scene,options,plan,pose,budget,controls);
             var animations=new ArrayList<Object>();
             var tracks=new ArrayList<String>();
             double[] all=empty();
@@ -273,6 +307,9 @@ public final class NativeRig {
             }
             report.put("native_motion",map("version",plan.scaled()?SCALED_VERSION:VERSION,"parts",plan.groups().stream().map(NativeMotion.Group::cubes).toList(),
                 "tracks",tracks));
+            if(controls!=null) sub(report,"native_motion").put("controls",controls.report(source,options,plan));
+            if(RuntimeAnimation.enabled(options))
+                report.put("runtime_animation",RuntimeAnimation.report(options,clips,layout.library()));
             report.put("motion_bounds",Product.worldBounds(all,options));
             report.put("animations",animations);
             report.put("input_cubes",scene.boxes.size());
@@ -291,15 +328,19 @@ public final class NativeRig {
         final double[] origin,inverse,relative=new double[12],q=new double[4];
         final double scale,tolerance;
         final double[][] boxes;
-        final boolean scaled;
+        final boolean scaled,runtime;
         final double[] radii;
         double maxError,sweep;
         final Budget budget;
         int remaining=LIMIT,samples;
-        Encoder(Scene scene,Map<String,Object> options,NativeMotion.Plan plan,Animation.Pose bind,Budget budget) {
+        final NativeControls.Plan controls;
+        Encoder(Scene scene,Map<String,Object> options,NativeMotion.Plan plan,Animation.Pose bind,Budget budget,
+                NativeControls.Plan controls) {
+            this.controls=controls;
             this.scene=scene; this.groups=plan.groups(); this.budget=budget;
             tolerance=get(options,"native_group_error",0);
             scaled=plan.scaled();
+            runtime=RuntimeAnimation.enabled(options);
             boxes=new double[scene.bones.size()][];
             for(var box:scene.boxes) {
                 int bone=box.bone();
@@ -330,6 +371,8 @@ public final class NativeRig {
         String encode(Animation clip,Animation.Pose pose,double[] bounds) {
             int intervals=Math.max(1,(int)Math.ceil(40*clip.length));
             int size=8+(scaled?40:28)*groups.size();
+            int cost=size+(controls==null?0:controls.keyBytes());
+            require((intervals+1L)*cost<=remaining,"Native motion and runtime bone tracks exceed 1 MiB per model");
             require((intervals+1L)*size<=remaining,"Native motion exceeds 1 MiB per model");
             var times=new TreeSet<Double>();
             for(int i=0;i<=intervals;i++) {
@@ -341,7 +384,18 @@ public final class NativeRig {
                 times.add(t/clip.length);
                 require(times.size()<=remaining/size,"Native motion exceeds 1 MiB per model");
             }
+            // Runtime evaluation keeps the exact authored discontinuity. Give the vanilla baseline
+            // both one-sided limits instead of smoothing a step across an entire interpolation tick.
+            if(runtime) for(double t:clip.jumps()) if(t>0 && t<=clip.length) {
+                budget.check();
+                double phase=t/clip.length;
+                times.add(Math.max(0,phase-4e-13));
+                times.add(phase);
+                times.add(Math.min(1,phase+4e-13));
+                require(times.size()<=remaining/cost,"Native runtime discontinuities exceed 1 MiB per model");
+            }
             for(int pass=0;pass<=8;pass++) {
+                if(controls!=null) controls.begin(times.size(),remaining,size);
                 require(times.size()<=remaining/size,"Native motion exceeds 1 MiB per model");
                 var data=write(clip,pose,bounds,times,size);
                 boolean dense=clip.needsDenseProbes();
@@ -376,6 +430,7 @@ public final class NativeRig {
                     end+=size;
                 }
                 remaining-=end;
+                if(controls!=null) remaining-=controls.finish();
                 return Base64.getEncoder().encodeToString(end==bytes.length?bytes:Arrays.copyOf(bytes,end));
             }
             throw new IllegalArgumentException("Native interpolation exceeds 0.05 author pixels: "+clip.name);
@@ -410,9 +465,10 @@ public final class NativeRig {
         private static final double[] REGULAR={.25,.5,.75},DENSE={.125,.25,.38196601125,.5,.75,.875};
         private void evaluate(Animation clip,double phase,Animation.Pose pose) {
             budget.check();
-            require((long)++samples*pose.size()<=1_000_000 && (long)samples*scene.boxes.size()<=4_000_000,
+            require((long)++samples*pose.size()<=MAX_BONE_SAMPLES && (long)samples*scene.boxes.size()<=MAX_CUBE_SAMPLES,
                 "Native motion sampling budget exceeded");
             clip.pose(scene,phase*clip.length,pose);
+            if(controls!=null) controls.validate(pose);
         }
         private final double[] decoded=new double[12],representative=new double[12];
         /** Replay the float server keys, including the world-origin conjugation, against bind geometry. */
@@ -469,6 +525,7 @@ public final class NativeRig {
             double[] expected=new double[12],matrix=new double[12];
             for(double phase:times) {
                 evaluate(clip,phase,pose);
+                if(controls!=null) controls.write(phase,pose,clip);
                 int start=data.position();
                 data.putDouble(phase);
                 for(var g:groups) {

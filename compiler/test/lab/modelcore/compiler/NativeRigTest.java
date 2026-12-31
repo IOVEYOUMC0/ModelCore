@@ -4,6 +4,7 @@ import java.nio.file.*;
 import java.time.Duration;
 import java.util.*;
 import org.junit.jupiter.api.Test;
+import static lab.modelcore.checks.TestWorkspace.V3;
 import static lab.modelcore.compiler.Data.*;
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -13,7 +14,7 @@ class NativeRigTest {
         for(String name:List.of("manta","lantern")) {
             var options=map("backend","native","native_motion",true,"animation","idle",
                 "world",map("scale",1.25,"origin",List.of(2,-4,3)));
-            try(var in=new Inputs(Path.of("."),budget)) {
+            try(var in=new Inputs(V3,budget)) {
                 var scene=new ModelReader(in,in.local(in.root,"examples/"+name+".bbmodel"),options).load();
                 var product=NativeModel.compile(name,scene,options,budget);
                 var rig=NativeRig.read(product.report());

@@ -14,6 +14,14 @@ public final class Inputs implements AutoCloseable {
     public final Map<String,String> dependencies=new TreeMap<>();
     int models;
     private long read,pixels;
+    private String changed;
+    private void record(String id,String hash) {
+        var previous=dependencies.put(id,hash);
+        if(previous!=null && !previous.equals(hash)) changed=id;
+    }
+    void requireConsistent() {
+        require(changed==null,"Input changed during model loading: "+changed);
+    }
     private final List<Budget.Reservation> held=new ArrayList<>();
     void reservePixels(long count) {
         pixels=Math.addExact(pixels,count);
@@ -48,7 +56,7 @@ public final class Inputs implements AutoCloseable {
     public byte[] bytes(Path file) throws IOException {
         budget.check();
         String id=root.relativize(file).toString().replace('\\','/');
-        if(Files.notExists(file)) { dependencies.put(id,"-"); return null; }
+        if(Files.notExists(file)) { record(id,"-"); return null; }
         long n=Files.size(file);
         require(Files.isRegularFile(file,LinkOption.NOFOLLOW_LINKS) && n<=32L<<20,"Invalid or oversized input "+id);
         read+=n;
@@ -64,13 +72,18 @@ public final class Inputs implements AutoCloseable {
                 offset+=k;
             }
             require(offset==n && in.read()==-1,"Input changed "+id);
-            dependencies.put(id,hash(raw));
+            record(id,hash(raw));
             return raw;
         }
     }
     public Map<String,Object> document(Path file) throws IOException {
+        var doc=optionalDocument(file);
+        if(doc==null) throw new FileNotFoundException(file.toString());
+        return doc;
+    }
+    public Map<String,Object> optionalDocument(Path file) throws IOException {
         byte[] raw=bytes(file);
-        if(raw==null) throw new FileNotFoundException(file.toString());
+        if(raw==null) return null;
         return obj(Json.parse(new String(raw,java.nio.charset.StandardCharsets.UTF_8),budget::check,Math.min(1000000,(int)Math.min(Integer.MAX_VALUE,budget.bytes/160))));
     }
 }

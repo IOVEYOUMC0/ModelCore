@@ -61,7 +61,8 @@ final class MotionTable {
     double worst;
     MotionTable(Scene scene,List<Geometry> geometry,Map<String,Object> options,Budget budget) {
         this.scene=scene; this.budget=budget;
-        pose=new Animation.Pose(scene);
+        int maxSamples=integer(options.getOrDefault("sample_budget",300000));
+        require(maxSamples>=3 && maxSamples<=300000,"sample_budget outside 3..300000");
         clips=Animation.select(scene,options);
         tolerance=get(options,"tolerance",.05);
         span=get(options,"window",clips.stream().anyMatch(c->c.length>4)?.5:.25);
@@ -69,7 +70,7 @@ final class MotionTable {
         int[] group=new int[scene.bones.size()];
         for(int i=0;i<group.length;i++) {
             int p=scene.bones.get(i).parent();
-            group[i]=p<0?-1:group[p];
+            group[i]=scene.initiallyHidden.get(i)?i:p<0?-1:group[p];
             for(var c:clips) if(c.moves(i)) group[i]=i;
         }
         var byBone=new LinkedHashMap<Integer,Group>();
@@ -78,8 +79,14 @@ final class MotionTable {
             set.parts.add(g); union(set.restBounds,g.bounds);
         }
         groups=List.copyOf(byBone.values());
-        Animation.bind().pose(scene,0,pose);
-        double[] bind=pose.matrix.clone();
+        var rest=new Animation.Pose(scene);
+        Animation.bind().pose(scene,0,rest);
+        double[] bind=rest.matrix;
+        // Only drivers and their ancestors contribute a time-dependent matrix. Other
+        // descendants are already represented exactly by the rest-space primitives.
+        var active=new BitSet(group.length);
+        for(var g:groups) for(int i=g.bone;i>=0 && !active.get(i);i=scene.bones.get(i).parent()) active.set(i);
+        pose=new Animation.Pose(scene,active.stream().toArray());
         for(var g:groups) g.prepare(bind,false);
         var sharing=new Sharing(groups.size());
         scratch=new double[groups.size()*13];
@@ -87,13 +94,17 @@ final class MotionTable {
             var plan=plan(clip);
             plans.put(clip,plan);
             long total=(long)plan.windows*(plan.grid*(plan.dense?2:1)+1)+2L*plan.keys.length;
-            require(total<=300000 && total*scene.bones.size()<=8_000_000 &&
-                total*geometry.size()<=40_000_000,"Animation sample budget exceeded");
-            for(int w=0;w<plan.windows;w++)
-                for(double t:times(clip,plan,w)) {
+            for(int grid:plan.extra.values()) total+=(long)(grid-plan.grid)*(plan.dense?2:1);
+            require(total<=maxSamples && total*pose.size()<=8_000_000,
+                "Animation sample budget exceeded for "+clip.name+": "+total+" probes, "+pose.size()+" active bones");
+            measuredParts=0;
+            for(int w=0;w<plan.windows;w++) {
+                var probe=plan.forWindow(w);
+                for(double t:times(clip,probe,w)) {
                     measure(clip,time(clip,plan,w,t));
                     sharing.refine();
                 }
+            }
             if(primary==null && Double.isFinite(bounds[0])) {
                 primary=clip;
                 union(frameBounds,bounds);
@@ -174,7 +185,7 @@ final class MotionTable {
     private void evaluate(Animation clip,double t,double[] dst,int k) {
         budget.check();
         clip.pose(scene,t,pose);
-        require(++samples<=1800000 && (long)samples*scene.bones.size()<=48_000_000,"Total pose budget exceeded");
+        require(++samples<=1800000 && (long)samples*pose.size()<=48_000_000,"Total pose budget exceeded");
         for(Group g:groups) {
             if(g.bone<0) {
                 dst[k]=dst[k+5]=dst[k+10]=1;
@@ -189,7 +200,7 @@ final class MotionTable {
     boolean canRefine(int n) {
         int cost=(n+1)*6;
         // Optional node searches get at most 1/20 of the global evaluation budget.
-        if(optionalSamples+cost>Math.min(90000,2400000/scene.bones.size())) return false;
+        if(optionalSamples+cost>Math.min(90000,2400000/Math.max(1,pose.size()))) return false;
         optionalSamples+=cost;
         return true;
     }
@@ -197,6 +208,7 @@ final class MotionTable {
         double x=(double)node/nodes;
         evaluate(clip,time(clip,plans.get(clip),window,x),dst,0);
     }
+    private long measuredParts;
     private void measure(Animation clip,double t) {
         evaluate(clip,t,scratch,0);
         for(int k=0;k<scratch.length;k+=13) {
@@ -207,6 +219,23 @@ final class MotionTable {
                 }
             }
             Group g=groups.get(k/13);
+            // An affine image of the group's rest AABB encloses every transformed
+            // primitive. Skip only when that entire enclosure is already inside the
+            // measured hull, keeping the exact bounds and the work limit.
+            boolean inside=true;
+            for(int i=0;i<3 && inside;i++) {
+                int r=k+4*i;
+                double lo=scratch[r+3],hi=lo;
+                for(int j=0;j<3;j++) {
+                    double x=scratch[r+j]*(g.restBounds[j]-g.origin[j]);
+                    double y=scratch[r+j]*(g.restBounds[j+3]-g.origin[j]);
+                    lo+=Math.min(x,y); hi+=Math.max(x,y);
+                }
+                inside=lo>=bounds[i] && hi<=bounds[i+3];
+            }
+            if(inside) continue;
+            if((measuredParts+=g.parts.size())>40_000_000)
+                throw new IllegalArgumentException("Geometry sample budget exceeded for "+clip.name);
             for(var part:g.parts) for(int i=0;i<3;i++) {
                 int r=k+4*i;
                 if(part.triangle()) {
@@ -235,7 +264,41 @@ final class MotionTable {
             range[i+3]=Math.ceil(range[i+3]*512)/512;
         }
     }
-    private record Plan(int windows,int grid,double[] keys,boolean dense) {}
+    private record Plan(int windows,int grid,double[] keys,boolean dense,Map<Integer,Integer> extra) {
+        Plan(int windows,int grid,double[] keys,boolean dense) { this(windows,grid,keys,dense,Map.of()); }
+        Plan forWindow(int w) { return extra.containsKey(w)?new Plan(windows,extra.get(w),keys,dense,extra):this; }
+    }
+    // V5 has 12-bit interval counts *inside* each window. When a decimal step
+    // cannot lie on the window boundary, fit a common exact lattice only for
+    // the affected windows. No timestamp rounding or relaxation of pose error.
+    private static int denominator(double t,double duration) {
+        var a=java.math.BigDecimal.valueOf(t);
+        var b=java.math.BigDecimal.valueOf(duration);
+        int places=Math.max(a.scale(),b.scale());
+        var x=a.setScale(places).unscaledValue();
+        var y=b.setScale(places).unscaledValue();
+        var q=y.divide(y.gcd(x));
+        return q.bitLength()>23?Integer.MAX_VALUE:q.intValue();
+    }
+    private static int gcd(int a,int b) {
+        while(b!=0) { int rem=a%b; a=b; b=rem; }
+        return a;
+    }
+    private static Map<Integer,Integer> lattice(double[] jumps,int[] denominators,double length,int windows) {
+        var intervals=new HashMap<Integer,Integer>();
+        for(int i=0;i<jumps.length;i++) {
+            if((i&255)==0) Budget.poll();
+            int n=denominators[i]/gcd(denominators[i],windows);
+            if(n==1) continue;
+            if(n>4095) return null;
+            int w=(int)(jumps[i]*windows/length);
+            int old=intervals.getOrDefault(w,1);
+            int common=old/gcd(old,n)*n;
+            if(common>4095) return null;
+            intervals.put(w,common);
+        }
+        return intervals;
+    }
     private final Map<Animation,Plan> plans=new IdentityHashMap<>();
     private Plan plan(Animation clip) {
         if(clip.length==0) return new Plan(1,2,new double[0],false);
@@ -244,6 +307,7 @@ final class MotionTable {
         require(keys.length<=20000 && want<=1024,"Animation window or key budget exceeded");
         // Align discontinuities to window boundaries, so both sides have independent poses.
         int windows=want;
+        Map<Integer,Integer> extra=Map.of();
         if(jumps.length>0) {
             double best=Double.POSITIVE_INFINITY;
             for(int w=1;w<=1024;w++) {
@@ -255,7 +319,15 @@ final class MotionTable {
                 }
                 if(fits && Math.abs(w-want)<best) { windows=w; best=Math.abs(w-want); }
             }
-            require(Double.isFinite(best),"Step time cannot be aligned to 1024 windows: "+clip.name);
+            if(!Double.isFinite(best)) {
+                int[] denominators=Arrays.stream(jumps).mapToInt(t->denominator(t,clip.length)).toArray();
+                for(int w=1;w<=1024;w++) {
+                    if(Math.abs(w-want)>=best) continue;
+                    var candidate=lattice(jumps,denominators,clip.length,w);
+                    if(candidate!=null) { extra=candidate; windows=w; best=Math.abs(w-want); }
+                }
+                require(Double.isFinite(best),"Step time cannot be aligned to 1024 windows and 4095 V5 intervals: "+clip.name);
+            }
         } else if(keys.length>2) {
             for(int w=Math.max(1,(int)Math.ceil(want/1.8));w<want;w++) {
                 if((keys.length-1)%w!=0) continue;
@@ -267,6 +339,19 @@ final class MotionTable {
                     if(Math.abs(x-Math.rint(x))>.002) { aligned=false; break; }
                 }
                 if(aligned) { windows=w; break; }
+            }
+            // A uniform authored cadence can straddle the middle of the requested
+            // windows (e.g. nine intervals split in two). Rounding the cadence below
+            // then fits different poses on either side of a key. Try one additional
+            // window only when every window can end on an authored key.
+            int intervals=keys.length-1;
+            if(windows==want && want>1 && want<1024 && intervals%want!=0
+                    && intervals%(want+1)==0 && !clip.procedural()) {
+                boolean uniform=true;
+                for(int i=0;i<keys.length;i++) {
+                    if(Math.abs(keys[i]*intervals/clip.length-i)>1e-7) { uniform=false; break; }
+                }
+                if(uniform) windows++;
             }
         }
         int grid=48;
@@ -280,7 +365,9 @@ final class MotionTable {
             int cadence=Math.max(1,round((keys.length-1.)/windows));
             if(cadence<=grid/2) grid=2*cadence*((grid+2*cadence-1)/(2*cadence));
         }
-        return new Plan(windows,grid,keys,clip.needsDenseProbes());
+        int minimum=grid;
+        if(!extra.isEmpty()) extra.replaceAll((w,n)->2*n*Math.ceilDiv(minimum,2*n));
+        return new Plan(windows,grid,keys,clip.needsDenseProbes(),extra);
     }
     private static int proceduralGrid(double seconds) {
         for(int n:new int[]{24,48,60,96,120,144,240,480}) if(seconds*96<=n+1e-6) return n;
@@ -302,6 +389,10 @@ final class MotionTable {
         for(int k=0;k<=n;k++) times[k]=(double)k/n;
         for(int k=first,i=n+1;k<last;k++) {
             double x=plan.keys[k]*plan.windows/length-w;
+            if(plan.extra.containsKey(w)) {
+                double node=Math.rint(x*n)/n;
+                if(Math.abs(node-x)<=4*Math.ulp(w+x)) x=node;
+            }
             times[i++]=x;
             times[i++]=Math.max(0,x-1e-8);
         }
@@ -312,6 +403,15 @@ final class MotionTable {
     }
     private static double time(Animation clip,Plan plan,int w,double x) {
         double t=clip.length*(w+x)/plan.windows;
+        if(!plan.extra.isEmpty()) {
+            int index=Arrays.binarySearch(plan.keys,t);
+            if(index<0) {
+                index=-1-index;
+                double eps=4*Math.ulp(t);
+                if(index>0 && t-plan.keys[index-1]<=eps) t=plan.keys[index-1];
+                else if(index<plan.keys.length && plan.keys[index]-t<=eps) t=plan.keys[index];
+            }
+        }
         return x==1 && w+1<plan.windows?Math.nextDown(t):t;
     }
     double[] frame(double pitch,double yaw,boolean spin) {
@@ -331,7 +431,7 @@ final class MotionTable {
                     data[at++]=part.corner(j,b)-g.origin[j];
             }
             boolean first=true;
-            for(int w=0;w<plan.windows;w++) for(double t:times(primary,plan,w)) {
+            for(int w=0;w<plan.windows;w++) for(double t:times(primary,plan.forWindow(w),w)) {
                 evaluate(primary,time(primary,plan,w,t),scratch,0);
                 int k=0;
                 for(Group g:groups) {
@@ -374,11 +474,11 @@ final class MotionTable {
             for(int w=0;w<windows;w++) {
                 var pending=new BitSet(groups.size());
                 for(int g=0;g<groups.size();g++) if(groups.get(g).bone>=0) pending.set(g);
-                Plan probe=plan;
+                Plan probe=plan.forWindow(w);
                 while(!pending.isEmpty()) {
                     double[] times=times(clip,probe,w);
                     long size=(long)times.length*scratch.length;
-                    try(var gridMemory=budget.reserve(size*8+probe.grid*112L+scratch.length*8L+1024)) {
+                    try(var gridMemory=budget.reserve(size*8+probe.grid*160L+scratch.length*8L+1024)) {
                         var grid=new double[Math.toIntExact(size)];
                         for(int k=0;k<times.length;k++) evaluate(clip,time(clip,probe,w,times[k]),grid,k*scratch.length);
                         for(int g=pending.nextSetBit(0);g>=0;g=pending.nextSetBit(g+1))
@@ -389,7 +489,7 @@ final class MotionTable {
                     require(probe.grid<=2048 && probe.grid<plan.grid*16,
                         "Cannot represent bone "+groups.get(pending.nextSetBit(0)).bone+" in "+clip.name+
                         " window "+w+" at tolerance "+tolerance+" (jump, visibility or fixed-point precision)");
-                    probe=new Plan(windows,probe.grid*2,plan.keys,true);
+                    probe=new Plan(windows,probe.grid*2,plan.keys,true,plan.extra);
                 }
             }
             encoder.compact(dir,windows,stride,dir+windows*stride);
@@ -416,7 +516,7 @@ final class MotionTable {
             table+=8;
             for(int i=0;i<6;i++) box[i]=box[i]/unit+centre[i%3];
             reports.add(map("name",clip.name,"seconds",clip.length,"mode",clip.mode,"windows",windows,
-                "rate",clip.rate(),"playback_seconds",clip.length==0?0:307200./clip.rate(),"box",box));
+                "active_bones",pose.size(),"step_windows",plan.extra.size(),"rate",clip.rate(),"playback_seconds",clip.length==0?0:307200./clip.rate(),"box",box));
         }
         return reports;
     }

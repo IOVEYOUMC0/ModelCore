@@ -98,10 +98,44 @@ final class TrackEncoder {
         if(rigid) {
             System.arraycopy(a,k,matrix,0,12);
             quaternion(words,at+2,matrix,quat,4*i);
-        } else words[at+7]&=~(1<<16);
+        } else {
+            words[at+7]&=~(1<<16);
+            // Rounding can collapse a thin, reflected transform or wake a singular node.
+            // Try an adjacent representable coefficient. The same decoded corner and
+            // visibility tests below still have to pass for every original probe.
+            double expected=det(a,k),actual=det(decoded,d);
+            if(a[k+12]!=0 && sign(expected)!=sign(actual)) {
+                double best=Double.POSITIVE_INFINITY,value=0;
+                int index=-1;
+                for(int j=0;j<11;j++) if(j%4!=3) {
+                    double prev=decoded[d+j];
+                    for(int direction=-1;direction<=1;direction+=2) {
+                        double candidate=neighbor(prev,j,direction);
+                        decoded[d+j]=candidate;
+                        double observed=det(decoded,d);
+                        double delta=Math.abs(observed-expected);
+                        if(sign(observed)==sign(expected) && delta<best) {
+                            best=delta; index=j; value=candidate;
+                        }
+                    }
+                    decoded[d+j]=prev;
+                }
+                if(index>=0) replace(i,index,value);
+            }
+        }
         vector(words,at,decoded[d+3],decoded[d+7],decoded[d+11],512);
         decoded[d+12]=a[k+12];
         if(a[k+12]==0) words[at]=0xffffff;
+    }
+    private static int sign(double det) { return Math.abs(det)<=1e-6?0:det<0?-1:1; }
+    private double neighbor(double original,int index,int direction) {
+        double value=original+direction*(index==10?2.:1.)/scale;
+        return value*scale>=32768 || value*scale< -32768?original:value;
+    }
+    private void replace(int node,int index,double value) {
+        decoded[13*node+index]=value;
+        int row=index/4,src=13*node+4*row;
+        vector(words,node*step+2+2*row,decoded[src],decoded[src+1],decoded[src+2],scale);
     }
     private void interpolate(int i,int j,double f) {
         int a=i*13,b=j*13;
@@ -167,7 +201,39 @@ final class TrackEncoder {
             }
         }
     }
+    private int singularInterval;
+    private int extraChecks;
+    // At a determinant threshold, nearest component-wise rounding can put the crossing
+    // on the wrong side of a probe even when both keys are correct. Try one LSB on either
+    // endpoint and accept only after verifying the entire window, including its neighbors.
+    private double refineCrossing(double[] src,int start,int stride,double[] box,int n,double[] times,int interval,int grid) {
+        for(int i=interval;i<=Math.min(interval+1,n);i++) {
+            int node=start+(i*(grid/n))*stride;
+            for(int j=0;j<11;j++) if(j%4!=3) {
+                double original=decoded[i*13+j];
+                for(int dir=-1;dir<=1;dir+=2) {
+                    double value=neighbor(original,j,dir);
+                    if(value==original) continue;
+                    decoded[i*13+j]=value;
+                    if(sign(det(decoded,13*i))==sign(det(src,node))) {
+                        if((extraChecks+=times.length)>2_000_000) {
+                            decoded[i*13+j]=original;
+                            return Double.POSITIVE_INFINITY;
+                        }
+                        double worst=verify(src,start,stride,box,n,times);
+                        if(worst<=motion.tolerance) {
+                            replace(i,j,value);
+                            return worst;
+                        }
+                    }
+                    decoded[i*13+j]=original;
+                }
+            }
+        }
+        return Double.POSITIVE_INFINITY;
+    }
     private double verify(double[] src,int start,int stride,double[] box,int n,double[] times) {
+        singularInterval=-1;
         Arrays.fill(blend,0,n+1,0);
         Arrays.fill(freeze,0,n+1,0);
         double worst=0;
@@ -182,7 +248,12 @@ final class TrackEncoder {
                 error(src,at,box,i,j,Math.max(0,u-i));
             blend[i]=Math.max(blend[i],e);
             worst=Math.max(worst,Math.min(freeze[i],blend[i]));
-            if(worst>motion.tolerance) break;
+            if(worst>motion.tolerance) {
+                if(!rigid && n>0 && Double.isInfinite(worst) && src[at+12]!=0
+                    && decoded[13*i+12]!=0 && decoded[13*j+12]!=0
+                    && Math.abs(det(src,at))<=.001) singularInterval=i;
+                break;
+            }
         }
         return worst;
     }
@@ -225,6 +296,13 @@ final class TrackEncoder {
             motion.budget.check();
             for(int i=0;i<=n;i++) encode(src,start+(n==0?0:i*(grid/n))*stride,i);
             double worst=verify(src,start,stride,box,n,times);
+            if(singularInterval>=0 && extraChecks<2_000_000) {
+                worst=refineCrossing(src,start,stride,box,n,times,singularInterval,grid);
+                if(worst<=motion.tolerance) {
+                    commit(entry,box,n,worst,range);
+                    return true;
+                }
+            }
             if(worst>motion.tolerance) {
                 previous=n;
                 continue;

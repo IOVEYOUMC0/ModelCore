@@ -36,6 +36,101 @@ class BoneBindingTest {
         }
     }
 
+    @Test void fullPathsAliasesAndHiddenAncestorsAreNotPermanentExclusions() throws Exception {
+        var left=map("uuid","left","name","L","visibility",false,"children",List.of(
+            map("uuid","l","name","tip","children",List.of("part"))));
+        var right=map("uuid","right","name","R","children",List.of(
+            map("uuid","r","name","tip","children",List.of())));
+        var doc=model(left,right);
+        var options=map("retain_hidden",true,"bone_aliases",map("hand","/L/tip"),
+            "visibility",map("wave",map("L",map("0.5",true))));
+        Files.writeString(dir.resolve("root.animation.json"),json(map("animations",
+            map("wave",map("animation_length",1,"bones",map("hand",map("position",List.of(0,3,0))))))));
+        Scene scene=load(doc,options);
+        assertThrows(IllegalArgumentException.class,()->scene.bone("tip"));
+        assertEquals(scene.bone("l"),scene.bone("L/tip"));
+        assertFalse(ModelPose.sample(scene,options,"wave","hand",.49).visible());
+        assertTrue(ModelPose.sample(scene,options,"wave","/L/tip",.5).visible());
+        assertEquals(3,ModelPose.sample(scene,options,"wave","hand",.5).y());
+        assertEquals(0,ModelPose.sample(scene,options,"wave","/R/tip",.5).y());
+        var prepared=ModelPose.prepare(scene,options,List.of("hand","L"));
+        var cursor=prepared.cursor();
+        var out=new double[24];
+        var visible=new boolean[2];
+        cursor.sample(0,0,out,visible);
+        assertFalse(visible[0]);
+        cursor.begin(0,0,null);
+        cursor.adjust(1,0,0,0,0,2,0,1,1,1,true);
+        cursor.finish(out,visible);
+        assertTrue(visible[0]);
+        assertEquals(5,out[7]);
+        left.put("export",false);
+        assertThrows(IllegalArgumentException.class,()->load(doc,options));
+    }
+
+    @Test void channelFailureIsAtomicAndOnlyExplicitOptInCanDropTracks() throws Exception {
+        var doc=model(map("uuid","hand","children",List.of("part")));
+        var clip=map("animation_length",1,"bones",map("hand",map(
+            "position",map("0",List.of(0,8,0),"1",List.of(0,"q.undefined",0)),
+            "rotation",List.of(0,0,2)),"missing",map("scale",1)),
+            "timeline",map("0.75","wave"),"sound_effects",map("0",map("effect","ding")),
+            "particle_effects",map(".5",List.of(map("effect","glow"))));
+        var path=dir.resolve("root.animation.json");
+        Files.writeString(path,json(map("animations",map("partial",clip,"bad",map("loop","invalid")))));
+        assertThrows(IllegalArgumentException.class,()->load(doc,map()));
+        var options=map("invalid_tracks","skip","invalid_clips","skip","missing_bones","skip");
+        var s=load(doc,options);
+        assertEquals(Set.of("partial"),s.clips.keySet());
+        assertEquals(0,ModelPose.sample(s,options,"partial","hand",.2).y());
+        assertEquals(3,s.importReport().get("tracks"));
+        assertEquals(1,s.importReport().get("bound"));
+        assertEquals(List.of("sound_effects","particle_effects","timeline"),
+            ModelPose.prepare(s,options,List.of("hand")).events(0).stream().map(Animation.Event::kind).toList());
+        assertFalse(s.clips.get("partial").molangInputs().containsKey("query.undefined"));
+        assertTrue(s.warnings.stream().anyMatch(w->w.contains("Skipped clip bad")));
+        assertTrue(s.warnings.stream().anyMatch(w->w.contains("Partial clip partial")));
+        assertThrows(IllegalArgumentException.class,()->load(doc,map("invalid_clips","skip")));
+    }
+
+    @Test void liveQueriesAndLocalMaskedOverlaysComposeBeforeTheParent() throws Exception {
+        var doc=model(map("uuid","arm","children",List.of(map("uuid","hand","children",List.of("part")))));
+        var idle=map("animation_length",1,"bones",map("arm",map("position",List.of(0,"q.health",0))));
+        var wave=map("animation_length",1,"bones",map("arm",map("position",List.of(0,200,0)),
+            "hand",map("position",List.of(0,4,0))));
+        Files.writeString(dir.resolve("root.animation.json"),json(map("animations",map("idle",idle,"wave",wave))));
+        var options=map("animations","all","molang",map("query.health",2));
+        var s=load(doc,options);
+        var cursor=ModelPose.prepare(s,options,List.of("arm","hand")).cursor();
+        var out=new double[24]; var visible=new boolean[2];
+        cursor.begin(0,0,(name,args,t,life)->OptionalDouble.of(7));
+        cursor.overlay(1,.75,.25,Set.of(1),null);
+        cursor.finish(out,visible);
+        assertEquals(7,out[7]);
+        assertEquals(8,out[19]);
+        cursor.sample(0,0,out,visible);
+        assertEquals(2,out[19]);
+        cursor.begin(1,0,null);
+        cursor.transition(0,0,.5,null);
+        cursor.finish(out,visible);
+        assertEquals(101,out[7]);
+        assertEquals(103,out[19]); // target has no hand track, fade back to bind
+    }
+
+    @Test void crossfadeUsesTheShortArcThrough180Degrees() throws Exception {
+        var doc=model(map("uuid","arm","children",List.of("part")));
+        var a=map("animation_length",1,"bones",map("arm",map("rotation",List.of(0,0,170))));
+        var b=map("animation_length",1,"bones",map("arm",map("rotation",List.of(0,0,-170))));
+        Files.writeString(dir.resolve("root.animation.json"),json(map("animations",map("idle",a,"wave",b))));
+        var options=map("animations","all");
+        var cursor=ModelPose.prepare(load(doc,options),options,List.of("arm")).cursor();
+        var out=new double[12];
+        cursor.begin(0,0,null);
+        cursor.transition(1,.75,.5,null);
+        cursor.finish(out,new boolean[1]);
+        assertEquals(-1,out[0],1e-12);
+        assertEquals(-1,out[5],1e-12);
+    }
+
     private Scene bedrock(List<?> bones) throws Exception {
         var doc=map("minecraft:geometry",List.of(map("bones",bones)));
         var path=Files.writeString(dir.resolve("model.geo.json"),json(doc));

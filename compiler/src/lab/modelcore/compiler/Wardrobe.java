@@ -26,13 +26,13 @@ public final class Wardrobe {
     public static Prepared prepare(Inputs inputs,String modelFile,Map<String,Object> manifest) throws IOException {
         var budget=inputs.budget;
         var supported=Set.of("version","id","name","model","bind","attach","offset","scale","front",
-                "animation","animation_file","duration","fps","geometry","texture");
+                "animation","animation_file","duration","fps","geometry","geometry_mode","texture");
         require(supported.containsAll(manifest.keySet()),
                 "unknown wardrobe option " + manifest.keySet().stream().filter(k -> !supported.contains(k)).toList());
         require(integer(manifest.get("version"))==1,"wardrobe format version must be 1");
         var options=new LinkedHashMap<String,Object>();
         options.put("animation","static");
-        for(String key:List.of("animation","animation_file","duration","geometry","texture"))
+        for(String key:List.of("animation","animation_file","duration","geometry","geometry_mode","texture"))
             if(manifest.containsKey(key)) options.put(key,manifest.get(key));
         budget.check(2L<<20);
         var scene=new ModelReader(inputs,inputs.local(inputs.root,modelFile),options).load();
@@ -43,6 +43,7 @@ public final class Wardrobe {
         };
     }
     private static Result render(Scene scene,Map<String,Object> manifest,Map<String,Object> options,Budget budget) {
+        Geometry.warnSlabs(scene);
         require(scene.triangles.isEmpty(),"Wardrobe cannot represent triangles");
         require(scene.textures.stream().allMatch(t->t.frames()==1),"Wardrobe cannot preserve flipbooks");
         var clips=Animation.select(scene,options);
@@ -108,7 +109,7 @@ public final class Wardrobe {
             }
             for(int j=0;j<n;j++) {
                 int original=order[j];
-                var g=new Geometry(scene.boxes.get(original),pose.matrix,12*scene.boxes.get(original).bone());
+                var g=new Geometry(scene.boxes.get(original),pose.matrix,12*scene.boxes.get(original).bone(),true);
                 double[] c=new double[3],h=new double[3],a=new double[12];
                 boolean shown=pose.shown[scene.boxes.get(original).bone()];
                 for(int col=0;col<3;col++) {

@@ -8,134 +8,25 @@ layout(location=LAB_LOC_WIRE) flat out uvec4 labWire[5];
 #include <modelcore:tile.glsl>
 vec4 labSwing;                  // sine and cosine of the yaw, sine of the pitch, field of view
 vec3 labFrame,labCentre;
+#ifdef LAB_COMPONENTS
+uint labSelection=0u;
+#endif
 int labFree;                    // the 22 bits of an instance tag, -1 without one
 ivec2 labStyle;
 float labLens;
 #include <modelcore:scene.glsl>
+#ifdef LAB_VIEWPORTS
+#include <modelcore:pose.glsl>
+#include <modelcore:gui_fit.glsl>
+int labProfile=-1;
+bool labMarker=false,labBackground=false;
 
-// Fixed large studio carriers use tag 44. Ordinary player objects and text never share it.
-bool labCameraTag(ivec3 tag){
-    return tag.r==44 && tag.g>=128 && tag.g<152
-        && (tag.b&96)!=96 && (tag.b&31)<=16;
-}
-bool labCameraAnchor(ivec3 tag,ivec2 corner,bool player,out float yaw){
-    float mid=1./abs(labProjection[0][0]);
-    if(tag.r!=44)return false;
-    float height=2./abs(labProjection[1][1]);
-    yaw=fract(float(tag.g&31)/24.);
-    labLens=.6+.1*float(tag.b&31);
-    labCoord=vec2(corner)-.5;
-    vec2 span=vec2(player?106.:100.,100.)*1.44;
-    float y=min(height*.5,height-148.);
-    gl_Position=labProjection*labModelview*vec4(vec2(mid,y)+labCoord*span,labPosition.z,1.);
-    return true;
-}
+#include <modelcore:gui/viewport.glsl>
+#endif
 
-// Instance tag, red 64 to 127: a bare model whose clip, turn and size the server chooses.
-// clip 4 | yaw 6 in 64ths of a turn | pitch 4, 0 the model's own, else (n-8) times 10 degrees |
-// zoom 4, 2^((n-8)/4) | speed 3 as in the world tag | spin 1. See docs/protocol.md.
-bool labInstanceTag(ivec3 tag){return (tag.r&192)==64;}
-// The model spins continuously. Card flags: 1 border, 2 pedestal, 4 own background,
-// 8 portrait, 16 selected.
-void labCamera(int kind,ivec3 tag,float manualYaw){
-    const float tau=6.283185307;
-    float sec=labTime*1200.;
-    ivec3 style=labRound(labHead(13)),view=labRound(labHead(14));
-    float yaw=(view.y==0?0.:tau*sec*10./float(view.y))+tau*float(view.x)/255.;
-    if(labLens>0.)yaw=tau*manualYaw;
-    float pitch=radians(float(style.z-90));
-    if(labFree>=0){
-        int tilt=(labFree>>10)&15;
-        yaw=tau*float((labFree>>4)&63)/64.+(labFree>>21==0?0.:tau*sec*(view.y==0?.125:10./float(view.y)));
-        if(tilt!=0)pitch=radians(float(tilt-8)*10.);
-    }
-    labSwing=vec4(sin(yaw),cos(yaw),sin(pitch),view.z);
-    labStyle=kind==LAB_BARE?ivec2(0):style.xy;
-    labCentre=labFixed(labRound(labHead(17)),labRound(labHead(18)));
-    if(kind==LAB_GRID || kind==LAB_PEEK){
-        bool portrait=kind==LAB_GRID && (tag.g&1)!=0;
-        labStyle.x=(labStyle.x&7)|(portrait?8:0)|(kind==LAB_GRID && (tag.g&2)!=0?16:0);
-        vec2 half_=max(vec2(1.),vec2(labRound(labHead(20)).xy)*.25);
-        vec2 zoom=(portrait?vec2(24.,31.):vec2(15.))/half_;
-        labFrame=vec3(0.,portrait?1.:0.,min(zoom.x,zoom.y));
-        labTile.w=LAB_GRID;
-        if(kind==LAB_GRID && (tag.g&8)!=0)labClip=ivec4(0,0,255<<16,0);
-    }else{
-        ivec3 framing=labRound(labHead(kind==LAB_CHEST?15:16));
-        labFrame=vec3(framing.y-128,130-framing.z,float(framing.x)*.01);
-        if(labLens>0.)labFrame.z*=labLens;
-    }
-    labFrame.z*=float(labJoin(labRound(labHead(19))))/65536.;
-    if(labFree>=0)labFrame.z*=exp2(float((labFree>>14)&15)*.25-2.);
-}
-// Adventure head and wardrobe glyphs share the same 8px anchor. The RGB tag is
-// set only on these two components, never on a whole message or player's name.
-void labPlayerVertex(ivec2 corner, ivec3 tag, bool outfit){
-    int flags=tag.b;
-    float manualYaw=0.;
-    if(labCameraTag(tag)){
-        if(!labCameraAnchor(tag,corner,true,manualYaw))return;
-        flags=((tag.b>>5)&3)|((tag.b&128)>>2);
-    }else if(tag.r!=41 || tag.g!=212 || tag.b<128)return;
-    float sec = labTime * 1200.;
-    bool chest = (flags & 64) != 0;
-    int view = (flags >> 2) & 7;
-    float yaw = view==0 ? .38 : (view==1 ? 0. : (view==2 ? 1.57079633 :
-                (view==3 ? 3.14159265 : sec*.62831853)));
-    if(labLens>0.)yaw=manualYaw*6.283185307;
-    float pitch = .12;
-    labSwing = vec4(sin(yaw), cos(yaw), sin(pitch), 0.);
-    labStyle = ivec2(flags & 3, ((flags >> 5) & 1) | (chest ? 2 : 0));
-    labFrame = vec3(sin(sec*2.0943951), sin(sec*6.2831853), labLens);
-    // Outfit tiles are plain 256px font textures without the two header rows.
-    labTile = ivec4(0,0,8,LAB_SKIN);
-    if(outfit){
-        ivec3 data = labBytes(2), clockData = labBytes(3);
-        float duration = max(.01, float(clockData.y+256*clockData.z)*.01);
-        int frame = min(clockData.x-1, int(fract(sec/duration)*float(clockData.x)));
-        int first = 16+18*data.y, stride = 28+7*data.y;
-        if(data.x!=1 || data.y<1 || data.y>96 || clockData.x<1 || clockData.x>120 ||
-           first+stride*clockData.x>=256*data.z){
-            labTile = ivec4(0);
-            return;
-        }
-        labTile.w = LAB_OUTFIT;
-        labData = ivec4(first+stride*frame, data.z, data.y, 0);
-    }
-    if(labLens>0.)return;
-    labCoord = vec2(corner)-.5;
-    vec2 span = chest ? vec2(162.,90.) : vec2(124.,116.);
-    vec2 offset = labCoord*(span-8.) + vec2(0.,chest ? 53. : 55.);
-    gl_Position = labProjection*labModelview*vec4(labPosition+vec3(offset,0.),1.);
-}
-void labModelVertex(ivec2 origin,int bits,ivec2 corner){
-    ivec3 tag=ivec3(round(labColor.rgb*255.));
-    int kind=tag.r>=LAB_CHEST && tag.r<=LAB_BARE?tag.r:LAB_DIALOG;
-    int clip=kind==LAB_GRID || labCameraTag(tag)?0:tag.g&15;
-    if(kind!=tag.r && !labCameraTag(tag))clip=0;
-    float speed=1.;
-    if(labInstanceTag(tag)){
-        labFree=labJoin(tag.bgr)&4194303;
-        kind=LAB_BARE;
-        clip=labFree&15;
-        speed=labSpeed(labFree>>18);
-    }
-    float manualYaw=0.;
-    labCoord=vec2(corner)-.5;
-    if(labCameraTag(tag)){
-        if(!labCameraAnchor(tag,corner,false,manualYaw))return;
-    }else{
-        // Top left offset and size relative to the 8px carrier
-        vec4 area=vec4(0.,1.,90.,90.);
-        if(kind==LAB_CHEST)area=vec4(-36.,12.,162.,90.);
-        if(kind==LAB_GRID)area=(tag.g&1)!=0?vec4(0.,12.,54.,72.):vec4(0.,(tag.g&4)!=0?48.:12.,36.,36.);
-        if(kind==LAB_PEEK)area=vec4(0.,19.,54.,54.);
-        vec2 place=labPosition.xy-vec2(corner)*8.+area.xy+vec2(corner)*area.zw;
-        gl_Position=labProjection*labModelview*vec4(place,labPosition.z,1.);
-    }
-    labOpen(origin,bits,kind,clip,1,speed,0.);   // without a start time one-shot clips have to loop
-    labCamera(kind,tag,manualYaw);
-}
+#include <modelcore:gui/camera.glsl>
+#include <modelcore:gui/player_vertex.glsl>
+#include <modelcore:gui/model_vertex.glsl>
 void labFindTile(){
     labClip=ivec4(0,0,0,5);
     labData=ivec4(0);
@@ -183,7 +74,20 @@ void labCheckTile(){
     for(int i=0;i<5;i++)labWire[i]=uvec4(0u);
     if(labTile.w==0)return;
     labSend(int(labSwing.w),labStyle.y);
+#ifdef LAB_COMPONENTS
+    // Unused high bits of the atlas/page words. Preserve all vertex locations.
+    labWire[0].w|=(labSelection&15u)<<28;
+    labWire[1].x|=((labSelection>>4)&15u)<<28;
+    labWire[1].y|=((labSelection>>8)&15u)<<28;
+    labWire[1].w|=(labSelection>>12)<<28;
+#endif
     uvec3 centre=labHalves(labCentre);
     labWire[3]=uvec4(centre.x|centre.y<<16,centre.z|uint(labStyle.x)<<16|(labLens>0.?1u<<21:0u)|uint(labColor.a*255.+.5)<<22,floatBitsToUint(labSwing.xy));
     labWire[4]=uvec4(floatBitsToUint(labSwing.z),floatBitsToUint(labFrame));
+#ifdef LAB_VIEWPORTS
+    if(labProfile>=0){
+        labWire[1].z|=uint(labProfile)<<28;
+        labWire[3].y|=1u<<30|(labMarker?1u<<31:0u)|(labBackground?1u<<16:0u);
+    }
+#endif
 }

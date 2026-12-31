@@ -3,13 +3,14 @@ package lab.modelcore.compiler;
 import java.nio.file.*;
 import java.time.Duration;
 import java.util.*;
+import static lab.modelcore.checks.TestWorkspace.V3;
 import static lab.modelcore.compiler.Data.*;
 
 public final class CompilerTest {
     public static void main(String[] args) throws Exception {
         var budget=new Budget(Duration.ofSeconds(90),256L<<20);
         try(var workspace=new lab.modelcore.checks.TestWorkspace("java-bedrock-");
-            var inputs=new Inputs(Path.of("."),budget);
+            var inputs=new Inputs(V3,budget);
             var bedrockInput=new Inputs(workspace.path(),budget)) {
             check(inputs,workspace.path(),bedrockInput,budget);
         }

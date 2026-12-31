@@ -10,6 +10,29 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class BudgetTest {
+    @Test void nestedPhaseCannotRenewTheConverterDeadline() {
+        var root=new Budget(Duration.ofSeconds(10),64L<<20);
+        try(var scope=root.enter()) {
+            var remaining=root.remaining();
+            var phase=new Budget(Duration.ofMinutes(10),64L<<20);
+            assertTrue(phase.remaining()<=remaining);
+        }
+    }
+
+    @Test void duplicateReadsOfDifferentContentCannotBeCached(
+            @org.junit.jupiter.api.io.TempDir java.nio.file.Path root) throws Exception {
+        var budget=new Budget(Duration.ofSeconds(10),64L<<20);
+        try(var in=new Inputs(root,budget)) {
+            var file=in.root.resolve("skin.png");
+            assertNull(in.bytes(file));
+            assertNull(in.bytes(file));
+            in.requireConsistent();
+            in.bytes(java.nio.file.Files.writeString(file,"pixel"));
+            assertThrows(IllegalArgumentException.class,in::requireConsistent);
+        }
+        assertEquals(0,budget.reserved());
+    }
+
     @Test void reservesAcrossWorkersAndReleasesAnywhere() throws Exception {
         long mib=1L<<20;
         var root=new Budget(Duration.ofSeconds(20),64*mib);

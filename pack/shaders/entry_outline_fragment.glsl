@@ -52,10 +52,9 @@ void main(){
             LAB_OUTPUT=vec4(LAB_MODULATOR.rgb*LAB_GLOW.rgb,LAB_MODULATOR.a);
             return;
         }
-        vec3 labPoint,labNormal;
+        vec3 labPoint;
         vec4 labPixel;
-        bool labGlow;
-        if(!labWorld(labPoint,labNormal,labPixel,labGlow))discard;
+        if(!labWorld(labPoint,labPixel))discard;
         LAB_OUTPUT=vec4(LAB_MODULATOR.rgb*LAB_GLOW.rgb,LAB_MODULATOR.a);
         return;
     }
