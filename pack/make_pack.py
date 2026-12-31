@@ -37,8 +37,11 @@ ARTIFACTS = PACK, CATALOG, REPORT, MODULE
 PROTOCOL = "1.0"
 CORE = "assets/minecraft/shaders/core/"
 INCLUDE = "assets/modelcore/shaders/include/"
-INCLUDES = ("tile", "wire", "scene", "pose", "trace", "raster", "telemetry", "gui_vertex", "gui_fragment", "player", "world_vertex", "world_fragment",
-            *(f"entry_{carrier}_{stage}" for carrier in ("text", "item", "outline") for stage in ("vertex", "fragment")))
+# One ordered source of truth for the Java and reference renderer digests.
+INCLUDES = tuple((ROOT / "pack/shaders/includes.txt").read_text("utf8").splitlines())
+need(INCLUDES and len(set(INCLUDES)) == len(INCLUDES)
+     and all(re.fullmatch(r"[a-z0-9_]+(?:/[a-z0-9_]+)*", name) for name in INCLUDES),
+     "Invalid or duplicate shader include")
 MANIFEST = "assets/modelcore/modelcore.json"
 PACK_FORMAT = [97, 1]
 MESH_EXTENSIONS = {

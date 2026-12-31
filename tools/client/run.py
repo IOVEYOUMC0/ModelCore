@@ -1,4 +1,4 @@
-"""启动未修改的原版 26.3 客户端，按 JSON 脚本操作、截图、测帧时间。只离线，只用单人世界。"""
+"""默认启动原版 26.3 客户端，按 JSON 脚本操作、截图、测帧时间。回环测试服可显式选择本地 Fabric 环境。"""
 import argparse
 import gzip
 import json
@@ -14,7 +14,11 @@ import zipfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-RUNTIME = Path(os.environ.get("MODELCORE_RUNTIME", Path.home() / ".modelcore/runtime/26.3/runtime.json"))
+sys.path.insert(0, str(HERE.parent))
+from qa_workspace import QA, HOST, PORT, checked, ensure_managed, locked, offline_id, server_files, validate_tree
+
+LOCAL = QA / "runtime/26.3/runtime.json"
+RUNTIME = Path(os.environ.get("MODELCORE_RUNTIME", LOCAL if LOCAL.exists() else Path.home() / ".modelcore/runtime/26.3/runtime.json"))
 _JAVA_HOME = os.environ.get("JAVA_HOME") or os.environ.get("MODELCORE_JAVA_HOME")
 JAVA = Path(_JAVA_HOME or Path.home() / ".jdks/java-25") / "bin" / ("java.exe" if os.name == "nt" else "java")
 CRASHES = {0xC0000005, 0xC0000374, 0xC0000409, 0xC000001D}
@@ -119,6 +123,10 @@ def expand(steps, scope=()):
 def compile_bench(java, classpath, folder):
     folder.mkdir(parents=True, exist_ok=True)
     args = folder / 'classpath.arg'
+    target = folder / 'Bench.class'
+    if target.is_file() and target.stat().st_mtime_ns >= (HERE / 'Bench.java').stat().st_mtime_ns \
+            and args.exists() and args.read_text('utf8') == '-cp "%s"' % classpath.replace('\\', '/'):
+        return
     args.write_text('-cp "%s"' % classpath.replace('\\', '/'), encoding='utf-8')
     javac = Path(os.environ.get('MODELCORE_JAVAC', java.with_name('javac.exe' if os.name == 'nt' else 'javac')))
     done = subprocess.run([str(javac), '-J-Dfile.encoding=UTF-8', '-encoding', 'UTF-8', '-proc:none', '-d', str(folder), '@' + str(args),
@@ -159,11 +167,21 @@ def gpu_state():
 
 
 def launch(args, runtime, version, steps, attempt):
-    game = args.output / 'game'
-    if game.exists():
-        shutil.rmtree(game)
-    (game / 'tmp').mkdir(parents=True)
-    (game / 'resourcepacks').mkdir()
+    game = checked(QA, args.profile / 'game')
+    for name in ('tmp', 'resourcepacks', 'saves'):
+        checked(QA, game / name).mkdir(parents=True, exist_ok=True)
+    for name in ('options.txt', 'servers.dat', 'hs_err.log'):
+        checked(QA, game / name)
+    (game / 'hs_err.log').unlink(missing_ok=True)
+    # Keep the profile and downloaded server cache. Only replace the runner's own pack slots.
+    for target in (game / 'resourcepacks').iterdir():
+        if re.fullmatch(r'bench[0-9]+(?:\.zip)?', target.name):
+            checked(QA, target)
+            if target.is_dir():
+                validate_tree(target)
+                shutil.rmtree(target)
+            else:
+                target.unlink()
     names = []
     for index, pack in enumerate(args.pack):
         name = 'bench%d%s' % (index, '' if pack.is_dir() else '.zip')
@@ -172,24 +190,54 @@ def launch(args, runtime, version, steps, attempt):
         names.append('file/' + name)
     # 缺 version 时客户端按旧版选项升级，会改掉暗角等设置。
     options = {'version': str(version['world_version']), **OPTIONS, 'resourcePacks': json.dumps(['vanilla', *names]), 'incompatibleResourcePacks': '[]', **args.options}
+    if args.qa_mod:
+        options['preferredGraphicsBackend'] = json.dumps(args.backend)
     (game / 'options.txt').write_text(''.join(f'{key}:{value}\n' for key, value in options.items()), encoding='utf-8')
-    create_world(game / 'saves/bench', version, args.datapack)
+    if args.server:
+        addr = f"{HOST}:{PORT}"
+        server_files(QA / "server")
+        marker = checked(QA, QA / "server/run.json")
+        if not marker.is_file():
+            raise SystemExit("Start the shared server with tools/qa.py serve first")
+        state = json.loads(marker.read_text('utf8'))
+        if not state.get('token') or state.get('version') != version['id']:
+            raise SystemExit("Expected a matching shared server started by tools/qa.py serve")
+        (game / 'servers.dat').write_bytes(b'\x0a\x00\x00' + nbt('c', {'servers': ('l', ('c', [
+            {'name': ('s', 'ModelCore QA'), 'ip': ('s', addr), 'acceptTextures': ('b', 1)}]))}))
+        player = 'Audit' + args.server
+        uid = offline_id(player)
+        connect = ['--quickPlayMultiplayer', addr]
+    else:
+        world = checked(QA, game / 'saves/bench')
+        if world.exists():
+            validate_tree(world)
+            shutil.rmtree(world)
+        create_world(world, version, args.datapack)
+        player = 'ModelCoreBench'
+        uid = str(uuid.uuid3(uuid.NAMESPACE_DNS, 'modelcore-bench'))
+        connect = ['--disableMultiplayer', '--quickPlaySingleplayer', 'bench']
     script = args.output / 'steps.json'
     script.write_text(json.dumps({'steps': steps, 'stop_on_error': args.stop_on_error}, ensure_ascii=False, indent=1), encoding='utf-8')
     (args.output / 'bench.json').unlink(missing_ok=True)
     sockets = Path(os.environ.get('MODELCORE_UDS', str(game / 'tmp')))
     sockets.mkdir(parents=True, exist_ok=True)
+    launcher = ['-cp', str(args.profile / 'classes') + os.pathsep + runtime['original_classpath'],
+                'Bench', str(script), str(args.output), str(os.getpid())]
+    if args.qa_mod:
+        launcher = [f'-Dmodelcore.driver={os.getpid()}', f'-Dmodelcore.results={args.output}',
+                    '-cp', str(args.output / 'fabric/launcher') + os.pathsep + runtime['original_classpath'],
+                    'AsideLaunch']
     command = [
         # 默认 8 页影子区时，shaderc 编译线程约一半的启动会静默退出（0xC0000005）。上限 38 页可避开，见 README。
         str(args.java), '-Xmx2G', '-XX:StackShadowPages=38', f'-Dmodelcore.visible={str(args.visible).lower()}', *args.jvm, '--enable-native-access=ALL-UNNAMED', '-Dfile.encoding=UTF-8', '-Dstdout.encoding=UTF-8', '-Dstderr.encoding=UTF-8',
         f'-Djava.io.tmpdir={game / "tmp"}', f'-Djdk.net.unixdomain.tmpdir={sockets}',
         '-XX:ErrorFile=' + str(game / 'hs_err.log'),
-        '-cp', str(args.output / 'classes') + os.pathsep + runtime['original_classpath'],
-        'Bench', str(script), str(args.output), str(os.getpid()),
-        '--username', 'ModelCoreBench', '--uuid', str(uuid.uuid3(uuid.NAMESPACE_DNS, 'modelcore-bench')), '--accessToken', '0',
+        f'-Dmodelcore.loopback={str(bool(args.server)).lower()}',
+        *launcher,
+        '--username', player, '--uuid', uid, '--accessToken', '0',
         '--version', version['id'], '--gameDir', str(game), '--assetsDir', runtime['assets'], '--assetIndex', runtime['asset_index'],
-        '--width', str(args.width), '--height', str(args.height), '--disableMultiplayer', '--offlineDeveloperMode',
-        '--graphicsBackend', args.backend.upper(), '--quickPlaySingleplayer', 'bench']
+        '--width', str(args.width), '--height', str(args.height), '--offlineDeveloperMode',
+        '--graphicsBackend', args.backend.upper(), *connect]
     env = {**os.environ, 'TEMP': str(game / 'tmp'), 'TMP': str(game / 'tmp'),
            'SDL_WINDOW_ACTIVATE_WHEN_SHOWN': '0', 'SDL_WINDOW_ACTIVATE_WHEN_RAISED': '0'}  # 窗口出现时不抢焦点
     log = args.output / 'client.log'
@@ -220,7 +268,9 @@ def launch(args, runtime, version, steps, attempt):
     if reason:
         results['error'] = reason
     selected = results.get('environment', {}).get('packs', [])
-    results['pack_loaded'] = all(name in selected for name in names) and 'Caught error loading resourcepacks' not in text
+    results['pack_loaded'] = (all(name in selected for name in names)
+                              and (not args.server or any(name.startswith('server/') for name in selected))
+                              and 'Caught error loading resourcepacks' not in text)
     return results
 
 
@@ -237,10 +287,13 @@ def main():
     parser.add_argument('--java', type=Path, default=Path(os.environ.get('MODELCORE_JAVA', JAVA)))
     parser.add_argument('--jvm', action='append', default=[], help='附加 JVM 参数，写成 --jvm=-Xint，可重复')
     parser.add_argument('--timeout', type=int, default=300, help='每次启动的总时限（秒）')
-    parser.add_argument('--retries', type=int, default=3, help='遇到已知的原生崩溃时最多启动几次')
+    parser.add_argument('--retries', type=int, default=2, help='遇到已知的原生崩溃时最多启动几次')
     parser.add_argument('--lenient', action='store_true', help='日志里的警告和错误只报告，不影响返回值')
-    parser.add_argument('--keep', action='store_true', help='保留隔离的游戏目录')
+    parser.add_argument('--keep', action='store_true', help='兼容旧命令，受管客户端现在默认复用')
     parser.add_argument('--visible', action='store_true', help='在当前桌面显示窗口。默认放在屏幕外且从不激活，不占用鼠标、键盘和焦点')
+    parser.add_argument('--server', choices=['A', 'B'], help='连接固定回环测试服，指定独占观察者配置')
+    parser.add_argument('--qa-mod', action='append', type=Path, default=[], help='本地 Fabric API、Sodium 或 Iris JAR，需 Fabric 运行清单，仅限共享服')
+    parser.add_argument('--qa-shader', type=Path, help='已有 Iris 光影 ZIP，仅供本次运行')
     args = parser.parse_args()
     args.output = args.output.resolve()
     args.output.mkdir(parents=True, exist_ok=True)
@@ -258,7 +311,24 @@ def main():
     runtime = json.loads(Path(os.environ.get('MODELCORE_RUNTIME', RUNTIME)).read_text(encoding='utf-8'))
     with zipfile.ZipFile(runtime['client']) as client:
         version = json.loads(client.read('version.json'))
-    compile_bench(args.java, runtime['original_classpath'], args.output / 'classes')
+    if args.server and args.datapack:
+        parser.error("Datapacks are only installed in the single-player world")
+    if args.qa_shader and not args.qa_mod:
+        parser.error("--qa-shader requires --qa-mod")
+    args.profile = ensure_managed('client-b' if args.server == 'B' else 'client')
+    with locked(args.profile):
+        if args.qa_mod:
+            import fabric_qa
+            with fabric_qa.prepared(args, runtime, version):
+                return run_profile(args, runtime, version, steps)
+        return run_profile(args, runtime, version, steps)
+
+
+def run_profile(args, runtime, version, steps):
+    classes = checked(QA, args.profile / 'classes')
+    validate_tree(classes)
+    if not args.qa_mod:
+        compile_bench(args.java, runtime['original_classpath'], classes)
     before = gpu_state()
     for attempt in range(1, args.retries + 1):
         results = launch(args, runtime, version, steps, attempt)
@@ -267,9 +337,6 @@ def main():
             break
         print(f'第 {attempt} 次启动时客户端原生崩溃（0x{results["exit_code"] & 0xFFFFFFFF:08X}）', flush=True)
     results.update(backend_requested=args.backend, packs=[str(pack) for pack in args.pack], gpu_before=before)
-    if not args.keep:
-        shutil.rmtree(args.output / 'game', ignore_errors=True)
-        shutil.rmtree(args.output / 'classes', ignore_errors=True)
     env = results.get('environment', {})
     print(f'{env.get("version")} {env.get("backend")} | {env.get("gpu")} | {env.get("driver")} | {env.get("width")}x{env.get("height")} GUI {env.get("gui_scale")}')
     for step in results['steps']:

@@ -272,13 +272,23 @@ def counts(grid):
 
 
 def support(points):
-    """The points which can touch a bounding box in some orientation, within about 1 %."""
+    """Approximate directional supports, keeping the exact local Z range."""
     if len(points) <= 96:
         return points
     k = np.arange(400) + .5
     z, turn = 1 - 2 * k / 400, k * math.pi * (3 - math.sqrt(5))
     r = np.sqrt(1 - z * z)
-    return points[np.unique(np.argmax(points @ np.stack([r * np.cos(turn), r * np.sin(turn), z]), 0))]
+    indices = np.argmax(points @ np.stack([r * np.cos(turn), r * np.sin(turn), z]), 0)
+    # The spiral misses both poles. A shallow protrusion there can change the
+    # data unit of every pose. Keep existing witnesses when they already suffice.
+    depth = points[:, 2]
+    sampled = depth[indices]
+    extra = []
+    if sampled.min() > depth.min():
+        extra.append(depth.argmin())
+    if sampled.max() < depth.max():
+        extra.append(depth.argmax())
+    return points[np.unique(np.append(indices, np.asarray(extra, dtype=indices.dtype)))]
 
 
 def follow(clips, bones):

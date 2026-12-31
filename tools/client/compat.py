@@ -189,7 +189,7 @@ def script(models, outfits, ours):
         steps += [{"camera": [m + .5, 1.8, 0, 180, 5]}, {"wait_frames": 8}, {"screenshot": "model-mixed.png"},
                   {"camera": [m - 3, 1.2, -5.8, -120, 0]}, {"wait_frames": 8}, {"screenshot": "model-inside.png"}]
         # The hand sways in real time and shows through the blur, so it stays hidden here
-        steps += [{"open_dialog": instances(models)}, {"screenshot": "model-instances.png"}, {"close_screen": True}, {"hide_hud": False}]
+        steps += [{"open_dialog": instances(scenes.previews(models))}, {"screenshot": "model-instances.png"}, {"close_screen": True}, {"hide_hud": False}]
         steps += [{**step, "screenshot": "model-" + step["screenshot"]} if "screenshot" in step else step
                   for step in scenes.gui(models, outfits, TIME, ())]
     # Loading everything again must not change anything

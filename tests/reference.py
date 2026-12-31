@@ -374,7 +374,10 @@ class Tile:
             linear = turn(r / np.linalg.norm(r, axis=-1, keepdims=True))
         else:
             f = np.where(self.flat[a + 7, 2] & 1, np.floor(f), f)[:, None]
-            rows = [np.stack([self.vec(n + k) for k in (2, 4, 6)], -2) for n in (a, b)]
+            # V5 reserves the low bit of Mzz for hold on each endpoint.
+            rows = [np.stack([self.vec(n + 2), self.vec(n + 4),
+                              words(self.flat[n + 6], self.flat[n + 7] & [255, 255, 254])], -2)
+                    for n in (a, b)]
             linear = (rows[0] * (1 - f[..., None]) + rows[1] * f[..., None]) * 2.0**self.shift / 8
             shown &= np.abs(np.linalg.det(linear)) > 1e-6
         return linear, self.vec(a) * (1 - f) + self.vec(b) * f, shown

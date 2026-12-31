@@ -44,6 +44,12 @@ public class GlBench {
         if (window == 0) throw new IllegalStateException("GL 4.5 context unavailable");
         GLFW.glfwMakeContextCurrent(window);
         GL.createCapabilities();
+        String required = System.getenv("MODELCORE_GL_RENDERER");
+        if (required != null && !glGetString(GL_RENDERER).toLowerCase(Locale.ROOT).contains(required.toLowerCase(Locale.ROOT))) {
+            String actual = glGetString(GL_RENDERER);
+            GLFW.glfwTerminate();
+            throw new IllegalStateException("Selected " + actual + ", expected " + required + ". No draws issued");
+        }
         glClipControl(GL_LOWER_LEFT, GL_ZERO_TO_ONE);
         glDisable(GL_DITHER);
         Map<String, Integer> programs = new HashMap<>(), textures = new HashMap<>();
@@ -124,7 +130,11 @@ public class GlBench {
                 int[] index = new int[n / 4 * 6];
                 for (int q = 0, o = 0; q < n; q += 4) for (int k : new int[]{0, 1, 2, 2, 3, 0}) index[o++] = q + k;
                 glNamedBufferStorage(ebo, index, 0);
-                glVertexArrayVertexBuffer(vao, 0, vbo, 0, 64);
+                // Intel 32.0.101.7085 misreads the interleaved integer UVs
+                // with DSA attribute formats. Bind each pointer directly so
+                // UV1 still indexes the vanilla overlay and UV2 the lightmap.
+                glBindVertexArray(vao);
+                glBindBuffer(GL_ARRAY_BUFFER, vbo);
                 glVertexArrayElementBuffer(vao, ebo);
                 for (var a : d.getAsJsonObject("attributes").entrySet()) {
                     int loc = Integer.parseInt(a.getKey());
@@ -137,10 +147,9 @@ public class GlBench {
                         case "Normal" -> new int[]{3, 52, 0};
                         default -> throw new IllegalArgumentException(a.getKey());
                     };
-                    glEnableVertexArrayAttrib(vao, loc);
-                    if (f[2] == 1) glVertexArrayAttribIFormat(vao, loc, f[0], GL_INT, f[1]);
-                    else glVertexArrayAttribFormat(vao, loc, f[0], GL_FLOAT, false, f[1]);
-                    glVertexArrayAttribBinding(vao, loc, 0);
+                    glEnableVertexAttribArray(loc);
+                    if (f[2] == 1) glVertexAttribIPointer(loc, f[0], GL_INT, 64, f[1]);
+                    else glVertexAttribPointer(loc, f[0], GL_FLOAT, false, 64, f[1]);
                 }
                 List<Integer> tex = new ArrayList<>();
                 glUseProgram(program);

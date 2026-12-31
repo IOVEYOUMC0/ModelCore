@@ -1,0 +1,20 @@
+{
+  "stop_on_error": true,
+  "steps": [
+    {"wait_ticks": 20},
+    {"command": "mcore preview chest trail_rover door_left"},
+    {"wait_screen": "ContainerScreen"},
+    {"wait_ticks": 7},
+    {"state": true},
+    {"screenshot": "door.png"},
+    {"wait_ticks": 13},
+    {"screenshot": "door-next.png"},
+    {"close_screen": true},
+    {"command": "mcore preview grid post_fox"},
+    {"wait_screen": "ContainerScreen"},
+    {"wait_ticks": 10},
+    {"state": true},
+    {"screenshot": "grid.png"},
+    {"close_screen": true}
+  ]
+}

@@ -55,8 +55,9 @@ import net.minecraft.world.level.storage.ServerLevelData;
 
 /** Starts the unmodified client in this JVM and drives it with a JSON script. */
 public final class Bench {
+    private static final boolean LOOPBACK = Boolean.getBoolean("modelcore.loopback");
     private static final Gson GSON = new GsonBuilder().disableHtmlEscaping().setPrettyPrinting().create();
-    private static final int IDLE_FPS = 60;
+    private static final int IDLE_FPS = Math.clamp(Integer.getInteger("modelcore.idleFps",60),10,260);
     private static Minecraft mc;
     private static Path out;
     private static final JsonObject results = new JsonObject();
@@ -209,7 +210,14 @@ public final class Bench {
             while (ProcessHandle.of(driver).map(ProcessHandle::isAlive).orElse(false)) Thread.sleep(500);
             Runtime.getRuntime().halt(98);
         });
-        daemon("bench", () -> drive(script));
+        daemon("bench", () -> {
+            try { drive(script); }
+            catch (Throwable failure) {
+                failure.printStackTrace();
+                if (mc != null) mc.execute(mc::stop);
+                else Runtime.getRuntime().halt(96);
+            }
+        });
         if (System.getProperty("os.name").startsWith("Windows") && !Boolean.getBoolean("modelcore.visible")) {
             Aside aside = new Aside();
             Thread keeper = new Thread(() -> {
@@ -283,6 +291,12 @@ public final class Bench {
     }
 
     private static void ticks(int count) throws Exception {
+        if (LOOPBACK) {
+            long target = mc.level.getGameTime() + count;
+            until("回环世界时钟", 10 + count / 10.0, () -> mc.level != null && mc.level.getGameTime() >= target);
+            frames(2);
+            return;
+        }
         IntegratedServer server = mc.getSingleplayerServer();
         int target = server.getTickCount() + count;
         until(count + " 刻（暂停界面会停住服务端）", 10 + count / 10.0, () -> server.getTickCount() >= target);
@@ -301,6 +315,7 @@ public final class Bench {
         private int skip, count;
         private long[] cpu, render, gpu;
         private int gpuCount;
+        private long untilTick,firstTick,lastTick;
         private volatile CompletableFuture<Void> done;
 
         @SuppressWarnings("unchecked")
@@ -314,8 +329,10 @@ public final class Bench {
             mc.gui.toastManager().addToast(this);
         }
 
-        CompletableFuture<Void> measure(int warmup, int frames) {
+        CompletableFuture<Void> measure(int warmup, int frames, int ticks) {
             skip = warmup;
+            untilTick = -ticks;
+            firstTick = -1;
             count = gpuCount = 0;
             cpu = new long[frames];
             render = new long[frames];
@@ -353,10 +370,15 @@ public final class Bench {
             if (skip > 0) {
                 --skip;
             } else {
+                if (firstTick < 0) {
+                    firstTick=mc.level.getGameTime();
+                    if(untilTick<0) untilTick=firstTick-untilTick;
+                }
                 if (fresh && gpuCount < gpu.length) gpu[gpuCount++] = value;
                 cpu[count] = now - last;
                 render[count++] = mc.getFrameTimeNs();
-                if (count == cpu.length) {
+                lastTick=mc.level.getGameTime();
+                if (count == cpu.length || untilTick>0 && lastTick>=untilTick) {
                     rotation = -1;
                     CompletableFuture<Void> finished = done;
                     done = null;
@@ -375,17 +397,162 @@ public final class Bench {
 
     // ---- script ----
 
+    /** Optional QA only. Count decoded local menu traffic, never retain packet payloads. */
+    private static final class MenuTraffic extends io.netty.channel.ChannelDuplexHandler {
+        private final java.util.Map<String,Integer> counts=new java.util.concurrent.ConcurrentHashMap<>();
+        private static final String NAME="modelcore_menu_metrics";
+        @Override public void channelRead(io.netty.channel.ChannelHandlerContext ctx,Object msg) throws Exception {
+            count(msg);
+            super.channelRead(ctx,msg);
+        }
+        @Override public void write(io.netty.channel.ChannelHandlerContext ctx,Object msg,
+                                    io.netty.channel.ChannelPromise promise) throws Exception {
+            count(msg);
+            super.write(ctx,msg,promise);
+        }
+        private void count(Object msg) {
+            String name=msg.getClass().getSimpleName();
+            if(name.contains("Screen") || name.contains("Container") || name.contains("ResourcePack"))
+                counts.merge(name,1,Integer::sum);
+        }
+        private static JsonObject observe(boolean reset) throws Exception {
+            if(!LOOPBACK) throw new IllegalArgumentException("Menu metrics require the managed loopback server");
+            var channel=(io.netty.channel.Channel)field(mc.getConnection().getConnection(),"channel");
+            var pipeline=channel.pipeline();
+            var metrics=(MenuTraffic)pipeline.get(NAME);
+            if(metrics==null) {
+                metrics=new MenuTraffic();
+                pipeline.addBefore("packet_handler",NAME,metrics);
+            }
+            if(reset) metrics.counts.clear();
+            var row=new JsonObject();
+            row.add("packets",GSON.toJsonTree(metrics.counts));
+            identity(row);
+            return row;
+        }
+    }
+    /** Managed, local connection only. Byte counters never copy or retain packet contents. */
+    private static final class Traffic {
+        private static final String NAME="modelcore_wire_metrics";
+        private final long start=System.nanoTime();
+        private final java.util.Map<String,Long> types=new java.util.TreeMap<>();
+        private long rx,tx,decoded,frames,groups,logical,bucket,peak,window;
+        private synchronized void bytes(Object msg,int index) {
+            if(!(msg instanceof io.netty.buffer.ByteBuf buffer))return;
+            int n=buffer.readableBytes();
+            if(index==1) { decoded+=n; frames++; return; }
+            if(index==2) { tx+=n; return; }
+            rx+=n;
+            long next=(System.nanoTime()-start)/50_000_000L;
+            if(window!=next){ bucket=0; window=next; }
+            bucket+=n;
+            peak=Math.max(peak,bucket);
+        }
+        private synchronized void packet(Object msg) {
+            groups++;
+            if(msg instanceof net.minecraft.network.protocol.BundlePacket<?> b)
+                for(var child:b.subPackets()) one(child);
+            else one(msg);
+        }
+        private void one(Object packet) {
+            logical++;
+            String type=packet.getClass().getSimpleName();
+            if(type.contains("Entity") || type.contains("Entities") || type.contains("Display") ||
+                    type.contains("Container") || type.contains("Screen") || type.contains("Bundle"))
+                types.merge(type,1L,Long::sum);
+        }
+        private synchronized JsonObject result() {
+            var json=new JsonObject();
+            json.addProperty("elapsed_ns",System.nanoTime()-start);
+            json.addProperty("received",rx);
+            json.addProperty("sent",tx);
+            json.addProperty("peak_received_50ms",peak);
+            json.addProperty("decoded_bytes",decoded);
+            json.addProperty("decoded_frames",frames);
+            json.addProperty("after_bundling",groups);
+            json.addProperty("logical",logical);
+            json.add("packets",GSON.toJsonTree(types));
+            return json;
+        }
+        private static final class Counter extends io.netty.channel.ChannelDuplexHandler {
+            volatile Traffic totals;
+            private final int index;
+            Counter(int index,Traffic current) { this.index=index; this.totals=current; }
+            @Override public void channelRead(io.netty.channel.ChannelHandlerContext ctx,Object msg) throws Exception {
+                if(index==2) totals.packet(msg); else totals.bytes(msg,index);
+                super.channelRead(ctx,msg);
+            }
+            @Override public void write(io.netty.channel.ChannelHandlerContext ctx,Object msg,
+                                        io.netty.channel.ChannelPromise promise) throws Exception {
+                if(index==0) totals.bytes(msg,2);
+                super.write(ctx,msg,promise);
+            }
+        }
+        static JsonObject observe(boolean reset) throws Exception {
+            if(!LOOPBACK) throw new IllegalArgumentException("Network metrics require a managed local server");
+            var channel=(io.netty.channel.Channel)field(mc.getConnection().getConnection(),"channel");
+            return channel.eventLoop().submit(()->{
+                var pipeline=channel.pipeline();
+                var first=(Counter)pipeline.get(NAME);
+                if(first==null) {
+                    if(pipeline.get("decoder")==null || pipeline.get("packet_handler")==null)
+                        throw new IllegalStateException("Unsupported local packet pipeline "+pipeline.names());
+                    var totals=new Traffic();
+                    first=new Counter(0,totals);
+                    pipeline.addFirst(NAME,first);
+                    pipeline.addBefore("decoder",NAME+"_decoded",new Counter(1,totals));
+                    pipeline.addBefore("packet_handler",NAME+"_logical",new Counter(2,totals));
+                } else if(reset) {
+                    var totals=new Traffic();
+                    first.totals=totals;
+                    ((Counter)pipeline.get(NAME+"_decoded")).totals=totals;
+                    ((Counter)pipeline.get(NAME+"_logical")).totals=totals;
+                }
+                var result=first.totals.result();
+                result.addProperty("compression",pipeline.get("decompress")!=null);
+                return result;
+            }).get(5,TimeUnit.SECONDS);
+        }
+    }
+    private static void identity(JsonObject row) {
+        row.addProperty("container_id",mc.player.containerMenu.containerId);
+        row.addProperty("screen_identity",System.identityHashCode(mc.gui.screen()));
+        row.addProperty("menu_identity",System.identityHashCode(mc.player.containerMenu));
+        row.addProperty("tick",mc.level.getGameTime());
+        row.addProperty("frame",hook.frame);
+    }
+
     private static void drive(JsonObject script) throws Exception {
         results.addProperty("finished", false);
         results.add("steps", steps);
         try {
             until("客户端启动", 120, () -> (mc = Minecraft.getInstance()) != null && mc.isGameLoadFinished());
-            // Datapack registries (dialogs) make the disposable world "experimental": skip its backup prompt.
-            until("世界加载", 60, () -> mc.level != null || mc.gui.screen() instanceof BackupConfirmScreen);
-            if (mc.gui.screen() instanceof BackupConfirmScreen prompt)
-                client(() -> { ((BackupConfirmScreen.Listener) field(prompt, "onProceed")).proceed(false, false); return null; });
-            until("进入世界", 60, () -> mc.level != null && mc.player != null && mc.getSingleplayerServer() != null
-                && mc.gui.screen() == null && mc.gui.overlay() == null);
+            if (LOOPBACK) {
+                until("回环世界", 90, () -> mc.level != null && mc.player != null);
+                until("加载服务器资源包", 90, () -> mc.gui.overlay() == null && mc.gui.screen() == null
+                    && mc.getResourcePackRepository().getSelectedIds().stream().anyMatch(id -> id.startsWith("server/")));
+                // A warm download can select the server pack before the reload starts.
+                // Reload clears pending toasts. Install the frame probe only after the
+                // same world has advanced with its server pack and no loading screen.
+                long settledAt = Long.MIN_VALUE;
+                long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(90);
+                while (true) {
+                    long tick = client(() -> mc.level != null && mc.player != null && mc.gui.overlay() == null
+                        && mc.gui.screen() == null && mc.getResourcePackRepository().getSelectedIds()
+                            .stream().anyMatch(id -> id.startsWith("server/")) ? mc.level.getGameTime() : Long.MIN_VALUE);
+                    if (tick == Long.MIN_VALUE || settledAt == Long.MIN_VALUE || tick < settledAt) settledAt = tick;
+                    else if (tick - settledAt >= 20) break;
+                    if (System.nanoTime() > deadline) throw new IllegalStateException("服务器资源包未稳定加载");
+                    Thread.sleep(20);
+                }
+            } else {
+                // Datapack registries (dialogs) make the disposable world "experimental": skip its backup prompt.
+                until("世界加载", 60, () -> mc.level != null || mc.gui.screen() instanceof BackupConfirmScreen);
+                if (mc.gui.screen() instanceof BackupConfirmScreen prompt)
+                    client(() -> { ((BackupConfirmScreen.Listener) field(prompt, "onProceed")).proceed(false, false); return null; });
+                until("进入世界", 60, () -> mc.level != null && mc.player != null && mc.getSingleplayerServer() != null
+                    && mc.gui.screen() == null && mc.gui.overlay() == null);
+            }
         } catch (Exception error) {
             results.addProperty("error", error.getMessage() + "，界面 " + (mc == null ? "无" : String.valueOf(mc.gui.screen())));
             if (mc != null) try { shot("load-failed.png"); } catch (Exception ignored) { }
@@ -394,12 +561,14 @@ public final class Bench {
         }
         try {
             client(() -> { hook.install(); mc.getFramerateLimitTracker().setFramerateLimit(IDLE_FPS); return null; });
-            for (String rule : List.of("send_command_feedback", "advance_time", "advance_weather", "spawn_mobs", "log_admin_commands"))
-                command("gamerule " + rule + " false");
-            command("time set noon");
-            command("weather clear");
-            tp(0, 0, 0, 0, 0);
-            ticks(20);
+            if (!LOOPBACK) {
+                for (String rule : List.of("send_command_feedback", "advance_time", "advance_weather", "spawn_mobs", "log_admin_commands"))
+                    command("gamerule " + rule + " false");
+                command("time set noon");
+                command("weather clear");
+                tp(0, 0, 0, 0, 0);
+                ticks(20);
+            } else frames(5);
             results.add("environment", environment());
             save();
         } catch (Exception error) {
@@ -436,7 +605,21 @@ public final class Bench {
     private static synchronized void save() throws Exception {
         Path file = out.resolve("bench.json"), temp = out.resolve("bench.json.tmp");
         Files.writeString(temp, GSON.toJson(results), StandardCharsets.UTF_8);
-        Files.move(temp, file, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        // A reader on Windows may briefly deny deletion while looking at the previous snapshot.
+        // Never truncate the destination or change the pass/fail result on a failed write.
+        for (int attempt = 0; ; attempt++) {
+            try {
+                Files.move(temp, file, java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                           java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+                return;
+            } catch (java.nio.file.AtomicMoveNotSupportedException unsupported) {
+                Files.move(temp, file, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                return;
+            } catch (java.nio.file.FileSystemException busy) {
+                if (attempt == 7) throw busy;
+                Thread.sleep(10L << attempt);
+            }
+        }
     }
 
     private static void finish() throws Exception {
@@ -472,11 +655,205 @@ public final class Bench {
         json.addProperty("gui_scale", window.getGuiScale());
     }
 
+    private static int displays() {
+        int count=0;
+        for(var entity:mc.level.entitiesForRendering())
+            if(entity instanceof net.minecraft.world.entity.Display) count++;
+        return count;
+    }
+
+    // 26.4 added a repeat flag to the keyboard event.
+    private static net.minecraft.client.input.KeyEvent escapeKey() throws ReflectiveOperationException {
+        var type = net.minecraft.client.input.KeyEvent.class;
+        try {
+            return type.getConstructor(int.class, int.class, int.class).newInstance(InputConstants.KEY_ESCAPE, 0, 0);
+        } catch (NoSuchMethodException newer) {
+            return type.getConstructor(int.class, int.class, int.class, boolean.class)
+                .newInstance(InputConstants.KEY_ESCAPE, 0, 0, false);
+        }
+    }
+
+    // Opt in for pose/seat checks. These are received interpolation targets, not measured pixels.
+    private static JsonObject subjects() {
+        var result = new JsonObject();
+        result.addProperty("fov", mc.options.fov().get());
+        var list = new JsonArray();
+        for (var entity : mc.level.entitiesForRendering()) {
+            boolean player = entity instanceof net.minecraft.world.entity.player.Player;
+            if (!player && !(entity instanceof net.minecraft.world.entity.Display)
+                    && !(entity instanceof net.minecraft.world.entity.decoration.ArmorStand)) continue;
+            var obj = new JsonObject();
+            obj.addProperty("id", entity.getId());
+            obj.addProperty("type", entity.getClass().getSimpleName());
+            obj.add("position", GSON.toJsonTree(new double[]{entity.getX(), entity.getY(), entity.getZ()}));
+            obj.addProperty("yaw", entity.getYRot());
+            obj.addProperty("pitch", entity.getXRot());
+            if (player) {
+                obj.addProperty("eye", entity.getEyeY());
+                obj.addProperty("self", entity == mc.player);
+                obj.addProperty("mounted", entity.isPassenger());
+            }
+            if (entity instanceof net.minecraft.world.entity.Display display && display.renderState() != null) {
+                var target = display.renderState().transformation().get(1f).getMatrix();
+                obj.add("target", GSON.toJsonTree(target.get(new float[16])));
+            }
+            list.add(obj);
+        }
+        result.add("entities", list);
+        identity(result);
+        return result;
+    }
+
     private static JsonObject step(JsonObject s) throws Exception {
         String key = s.keySet().iterator().next();
         JsonElement value = s.get(key);
         switch (key) {
+            case "iris_status" -> {
+                return client(()->{
+                    Class<?> iris=Class.forName("net.irisshaders.iris.Iris");
+                    var status=new JsonObject();
+                    status.addProperty("name",String.valueOf(iris.getMethod("getCurrentPackName").invoke(null)));
+                    status.addProperty("selected",((java.util.Optional<?>)iris.getMethod("getCurrentPack").invoke(null)).isPresent());
+                    status.addProperty("fallback",(Boolean)iris.getMethod("isFallback").invoke(null));
+                    System.out.println("[bench] IRIS "+status);
+                    return status;
+                });
+            }
+            // Paired loopback scripts write into fresh sibling output folders A and B.
+            // A marker must be new, so reusing a stale run fails instead of skipping a rendezvous.
+            case "barrier" -> {
+                String side=out.getFileName().toString(), name=value.getAsString();
+                if (!LOOPBACK || !side.matches("[AB]") || !name.matches("[a-zA-Z0-9_-]{1,72}"))
+                    throw new IllegalArgumentException("Use a fresh A/B output pair and a simple barrier ID");
+                Path peer=out.resolveSibling(side.equals("A")?"B":"A");
+                String flag="sync-"+name;
+                Files.createFile(out.resolve(flag));
+                long start=System.nanoTime();
+                while(!Files.isRegularFile(peer.resolve(flag), java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+                    if(System.nanoTime()-start>TimeUnit.SECONDS.toNanos(100))
+                        throw new IllegalStateException("Peer did not reach "+name);
+                    Thread.sleep(25);
+                }
+            }
+            case "network" -> { return Traffic.observe(value.getAsBoolean()); }
+            case "menu_traffic" -> { return client(()->MenuTraffic.observe(value.getAsBoolean())); }
+            case "wait_displays" -> {
+                int expected=value.getAsInt();
+                long start=System.nanoTime();
+                int count;
+                while((count=client(Bench::displays))!=expected) {
+                    if(System.nanoTime()-start>TimeUnit.SECONDS.toNanos(20))
+                        throw new IllegalStateException("Expected "+expected+" displays, got "+count);
+                    Thread.sleep(50);
+                }
+                var json=new JsonObject();
+                json.addProperty("displays",count);
+                return json;
+            }
+            case "state" -> {
+                return client(() -> {
+                    JsonObject state = new JsonObject();
+                    state.addProperty("screen", mc.gui.screen() == null ? "-" : screen().getClass().getSimpleName());
+                    state.add("packs", GSON.toJsonTree(mc.getResourcePackRepository().getSelectedIds()));
+                    state.addProperty("displays", displays());
+                    state.addProperty("vehicle",mc.player.isPassenger());
+                    var at=mc.player.position();
+                    state.addProperty("x",at.x);
+                    state.addProperty("y",at.y);
+                    state.addProperty("z",at.z);
+                    state.addProperty("world",mc.level.dimension().toString());
+                    identity(state);
+                    view(state);
+                    return state;
+                });
+            }
+            case "subjects" -> { return client(Bench::subjects); }
+            case "fov" -> {
+                int degrees = value.getAsInt();
+                if (degrees < 30 || degrees > 110) throw new IllegalArgumentException("FOV must be 30..110");
+                client(() -> { mc.options.fov().set(degrees); return null; });
+            }
+            case "angle" -> {
+                var angles = value.getAsJsonArray();
+                float yaw = angles.get(0).getAsFloat(), pitch = angles.get(1).getAsFloat();
+                if (!Float.isFinite(yaw) || !(pitch >= -90 && pitch <= 90))
+                    throw new IllegalArgumentException("Expected finite yaw and pitch in -90..90");
+                client(() -> { mc.player.setYRot(yaw); mc.player.setXRot(pitch); return null; });
+            }
+            case "wait_screen" -> until(value.getAsString(), 15, () ->
+                mc.gui.screen() != null && mc.gui.screen().getClass().getSimpleName().equals(value.getAsString()));
             case "command" -> { return command(value.getAsString()); }
+            case "keys" -> {client(()->{
+                String k=value.getAsString();
+                mc.options.keyUp.setDown(k.contains("w"));mc.options.keyDown.setDown(k.contains("s"));
+                mc.options.keyLeft.setDown(k.contains("a"));mc.options.keyRight.setDown(k.contains("d"));
+                mc.options.keyJump.setDown(k.contains("j"));mc.options.keyShift.setDown(k.contains("x"));
+                mc.options.keyUse.setDown(k.contains("u"));return null;
+            });}
+            case "batch" -> {
+                var all=new JsonArray();
+                long start=System.nanoTime();
+                for(var item:value.getAsJsonArray()) {
+                    var seq=item.getAsJsonArray();
+                    long left=seq.get(0).getAsLong()-(System.nanoTime()-start)/1000000;
+                    if(left>0)Thread.sleep(left);
+                    client(()->{
+                        for(int i=1;i<seq.size();i++){
+                            int n=seq.get(i).getAsInt();
+                            JsonObject event=new JsonObject();
+                            event.addProperty("t",System.currentTimeMillis());
+                            event.addProperty("slot",n);
+                            event.addProperty("cid",mc.player.containerMenu.containerId);
+                            boolean ok=false;
+                            if(mc.gui.screen() instanceof ContainerScreen){
+                                if(n<0)ok=screen().keyPressed(escapeKey());
+                                else{
+                                    hook.mouseX=(screen().width-176)/2+16+18*(n%9);
+                                    hook.mouseY=(screen().height-222)/2+26+18*(n/9);
+                                    var e=new MouseButtonEvent(hook.mouseX,hook.mouseY,new MouseButtonInfo(InputConstants.MOUSE_BUTTON_LEFT,0));
+                                    ok=screen().mouseClicked(e,false);
+                                    if(mc.gui.screen()!=null)mc.gui.screen().mouseReleased(e);
+                                }
+                            }
+                            event.addProperty("accepted",ok);all.add(event);
+                        }
+                        hook.mouseX=hook.mouseY=0;return null;
+                    });
+                }
+                JsonObject o=new JsonObject();o.add("events",all);return o;
+            }
+            case "items" -> {return client(()->{
+                var p=mc.player;
+                var o=new JsonObject();
+                var co=p.containerMenu;
+                o.addProperty("id",co.containerId);
+                o.addProperty("cursor",co.getCarried().toString());
+                int total=co.getCarried().getCount();
+                var slots=new JsonArray();
+                for(int i=0;i<co.slots.size();i++) {
+                    var ss=co.getSlot(i);
+                    if(ss.container==p.getInventory() && ss.hasItem()) {slots.add(i+"="+ss.getItem().toString());total+=ss.getItem().getCount();}
+                }
+                o.add("inventory",slots);o.addProperty("sum",total);return o;
+            });}
+            case "action" -> {client(()->{
+                for(var act:value.getAsJsonArray()){
+                    var row=act.getAsJsonArray();
+                    mc.gameMode.handleContainerInput(mc.player.containerMenu.containerId,row.get(0).getAsInt(),row.get(1).getAsInt(),
+                      net.minecraft.world.inventory.ContainerInput.valueOf(row.get(2).getAsString()),mc.player);
+                }
+                return null;});Thread.sleep(190);}
+            case "slot" -> {client(()->{
+                if(!(screen() instanceof ContainerScreen))throw new IllegalStateException("Expected chest");
+                int n=value.getAsInt(),rows=(mc.player.containerMenu.slots.size()-36)/9;
+                hook.mouseX=(screen().width-176)/2+16+18*(n%9);hook.mouseY=(screen().height-(114+18*rows))/2+26+18*(n/9);
+                return null;});frames(2);
+                if(!s.has("hover"))client(()->{
+                   var e=new MouseButtonEvent(hook.mouseX,hook.mouseY,new MouseButtonInfo(InputConstants.MOUSE_BUTTON_LEFT,0));
+                   screen().mouseClicked(e,false);
+                   if(mc.gui.screen()!=null)mc.gui.screen().mouseReleased(e);return null;});
+                frames(3);if(!s.has("hover")){hook.mouseX=0;hook.mouseY=0;Thread.sleep(140);}
+            }
             case "commands" -> { for (JsonElement c : value.getAsJsonArray()) command(c.getAsString()); }
             case "tp", "camera" -> {
                 JsonArray a = value.getAsJsonArray();
@@ -563,6 +940,12 @@ public final class Bench {
     }
 
     private static JsonObject command(String text) throws Exception {
+        if (LOOPBACK) {
+            client(() -> { mc.getConnection().sendCommand(text); return null; });
+            JsonObject sent = new JsonObject();
+            sent.addProperty("submitted", text);
+            return sent;
+        }
         List<String> messages = new ArrayList<>();
         int[] outcome = {-1, 0};
         CommandSource sink = new CommandSource() {
@@ -585,14 +968,18 @@ public final class Bench {
     }
 
     private static void tp(double x, double y, double z, float yaw, float pitch) throws Exception {
-        server(() -> {
+        if (LOOPBACK) {
+            command("minecraft:teleport @s " + x + " " + y + " " + z + " " + yaw + " " + pitch);
+        } else server(() -> {
             ServerPlayer p = player();
             p.getAbilities().flying = p.getAbilities().mayfly;
             p.onUpdateAbilities();
             p.teleportTo(p.level(), x, y, z, Set.of(), yaw, pitch, true);
             return null;
         });
-        until("传送", 10, () -> mc.player.position().distanceToSqr(x, y, z) < 1e-4 && Math.abs(mc.player.getYRot() - yaw) % 360 < 0.01);
+        until("传送", 10, () -> mc.player.position().distanceToSqr(x, y, z) < 1e-4
+            && Math.abs(Math.IEEEremainder(mc.player.getYRot() - yaw, 360)) < 0.01
+            && Math.abs(mc.player.getXRot() - pitch) < 0.01);
         client(() -> { mc.mouseHandler.releaseMouse(); return null; });
         ticks(5);
         until("区块编译", 20, () -> mc.levelExtractor.countRenderedSections() > 0 && mc.levelRenderer.hasRenderedAllSections());
@@ -671,8 +1058,12 @@ public final class Bench {
 
     private static JsonObject shot(String name) throws Exception {
         CompletableFuture<NativeImage> future = new CompletableFuture<>();
-        client(() -> { Screenshot.takeScreenshot(mc.gameRenderer.mainRenderTarget(), future::complete); return null; });
         var json = new JsonObject();
+        client(() -> {
+            if(mc.player!=null && mc.level!=null) identity(json);
+            Screenshot.takeScreenshot(mc.gameRenderer.mainRenderTarget(), future::complete);
+            return null;
+        });
         try (NativeImage image = await(future, 20)) {
             Path file = out.resolve(name);
             Files.createDirectories(file.getParent());
@@ -694,15 +1085,26 @@ public final class Bench {
     private static JsonObject measure(JsonObject spec) throws Exception {
         String name = spec.has("name") ? spec.get("name").getAsString() : "measure" + steps.size();
         int count = spec.has("frames") ? spec.get("frames").getAsInt() : 600, warmup = spec.has("warmup") ? spec.get("warmup").getAsInt() : 200;
+        int ticks=spec.has("ticks")?spec.get("ticks").getAsInt():0;
+        if(ticks<0 || ticks>2400 || !name.matches("[a-zA-Z0-9_.-]{1,120}")) throw new IllegalArgumentException("Invalid measurement window");
+        if(ticks>0) count=32*ticks+100;
         double limit = spec.has("max_seconds") ? spec.get("max_seconds").getAsDouble() : 60;
         var tracker = mc.getFramerateLimitTracker();
         client(() -> { System.gc(); tracker.setFramerateLimit(260); return null; });
-        CompletableFuture<Void> done = client(() -> hook.measure(warmup, count));
+        int capacity=count;
+        CompletableFuture<Void> done = client(() -> hook.measure(warmup, capacity,ticks));
         try { done.get((long) (limit * 1000), TimeUnit.MILLISECONDS); }
         catch (java.util.concurrent.TimeoutException error) { throw new IllegalStateException("测量未在 " + limit + " 秒内取满 " + count + " 帧"); }
         finally { client(() -> { hook.cancel(); tracker.setFramerateLimit(IDLE_FPS); mc.debugEntries.rebuildCurrentList(); return null; }); }
         var json = new JsonObject();
         json.addProperty("name", name);
+        count=hook.count;
+        json.addProperty("first_tick",hook.firstTick);
+        // The server may correct the world clock while the driver thread is waking up.
+        // Validate against the frame that actually ended this measurement.
+        json.addProperty("last_tick",hook.lastTick);
+        if(ticks>0 && hook.lastTick<hook.untilTick) throw new IllegalStateException("Frame capacity exhausted at "
+            +count+" frames and "+(hook.lastTick-hook.firstTick)+"/"+ticks+" ticks");
         view(json);
         json.addProperty("screen", mc.gui.screen() == null ? "" : mc.gui.screen().getClass().getSimpleName());
         json.addProperty("throttle", tracker.getThrottleReason().name());

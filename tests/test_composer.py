@@ -33,7 +33,7 @@ def libraries():
     """The LWJGL of the installed client, for the compiler."""
     if "MODELCORE_LIBRARIES" in os.environ:
         return Path(os.environ["MODELCORE_LIBRARIES"])
-    file = gl.RUNTIMES / "26.3/runtime.json"
+    file = gl.runtime_manifest("26.3")
     if file.is_file():
         for path in (part for part in json.dumps(json.loads(file.read_text("utf8"))).replace("\\\\", "/").replace('"', ";").split(";")):
             if "/org/lwjgl/lwjgl-shaderc/" in path:

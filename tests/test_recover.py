@@ -25,9 +25,10 @@ import perf_models
 import recover
 
 # Tiles extracted from the last v3 release. The pack in the project root is replaced by every build.
-TILES = ROOT/"examples/published-v3-tiles.zip"
-MODELS = {"manta": "examples/manta.bbmodel", "lantern": "examples/lantern.bbmodel",
-          "aurora": "fashion/aurora/aurora.bbmodel", "sunwing": "fashion/sunwing/sunwing.bbmodel"}
+V3 = ROOT / "tests/fixtures/v3"
+TILES = V3 / "examples/published-v3-tiles.zip"
+MODELS = {"manta": V3 / "examples/manta.bbmodel", "lantern": V3 / "examples/lantern.bbmodel",
+          "aurora": ROOT / "fashion/aurora/aurora.bbmodel", "sunwing": ROOT / "fashion/sunwing/sunwing.bbmodel"}
 
 
 def tile_data(tag):
@@ -98,7 +99,7 @@ class RecoverTest(unittest.TestCase):
 
     def test_courier_matches_its_source(self):
         # The only published model whose source survived: decoding must return it up to one scale.
-        boxes = json.loads((ROOT/"pack/courier.json").read_text("utf-8-sig"))["boxes"]
+        boxes = json.loads((V3 / "pack/courier.json").read_text("utf-8-sig"))["boxes"]
         tile = recover.decode(io.BytesIO(tile_data("courier")))
         source = [int(sides[0][0]) for sides in tile.faces]  # one swatch texel per source box
         half = np.array([boxes[i][1] for i in source])
@@ -110,7 +111,7 @@ class RecoverTest(unittest.TestCase):
     def test_recovered_projects_match_the_tiles(self):
         for tag, path in MODELS.items():
             with self.subTest(tag):
-                doc = json.loads((ROOT/path).read_text("utf-8"))
+                doc = json.loads(path.read_text("utf-8"))
                 data = tile_data(tag)
                 origin = doc["meta"]["recovered_from"]
                 self.assertEqual(origin["sha256"], hashlib.sha256(data).hexdigest())
@@ -119,7 +120,7 @@ class RecoverTest(unittest.TestCase):
                 tile = recover.decode(io.BytesIO(data))
                 bind, scale = None, 1.
                 if tile.parts:
-                    options = json.loads((ROOT/path).with_name("manifest.json").read_text("utf-8"))
+                    options = json.loads(path.with_name("manifest.json").read_text("utf-8"))
                     self.assertEqual((options["version"], options["id"], options["animation"]), (1, tag, "idle"))
                     bind = options.get("bind") or {doc["outliner"][0]["name"]: options["attach"]}
                 model = evaluate(doc, len(tile.center), bind)
@@ -144,10 +145,10 @@ class RecoverTest(unittest.TestCase):
         # The renderer's own path: every key time gives the same set of cube centres and sizes.
         for tag, path in MODELS.items():
             with self.subTest(tag):
-                doc = json.loads((ROOT/path).read_text("utf-8"))
+                doc = json.loads(path.read_text("utf-8"))
                 keys = round(doc["animations"][0]["length"]*doc["animations"][0]["snapping"])
                 expected = evaluate(doc, keys)
-                model = bb.load(ROOT/path)
+                model = bb.load(path)
                 motion, = ir.build_motions(model)
                 bones = motion.sample(np.arange(keys)*motion.period/keys)[0][:, [c.bone for c in model.cubes]]
                 local = np.array([ir.cube_matrix(c) for c in model.cubes])

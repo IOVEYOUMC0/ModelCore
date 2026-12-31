@@ -542,7 +542,7 @@ class Bedrock(Folder):
 
 class Courier(unittest.TestCase):
     def test_motion_matches_its_formula(self):
-        model = bb.load(ROOT / "pack/courier.json")
+        model = bb.load(ROOT / "tests/fixtures/v3/pack/courier.json")
         motion = ir.build_motions(model)[0]
         times = np.linspace(0, 2.4, 25)
         m, shown = motion.sample(times)

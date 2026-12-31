@@ -11,8 +11,20 @@ from zipfile import ZipFile
 import numpy as np
 
 HERE = Path(__file__).resolve().parent
-RUNTIMES = Path(os.environ.get("MODELCORE_RUNTIME_ROOT", Path.home() / ".modelcore/runtime"))
+LOCAL = HERE.parents[1] / "qa/runtime"
+
+
+def runtime_manifest(version):
+    """Client and GLFW may be installed under different roots."""
+    if "MODELCORE_RUNTIME_ROOT" in os.environ:
+        return Path(os.environ["MODELCORE_RUNTIME_ROOT"]) / version / "runtime.json"
+    local = LOCAL / version / "runtime.json"
+    return local if local.is_file() else Path.home() / ".modelcore/runtime" / version / "runtime.json"
+
+
 JAR = Path(os.environ.get("MODELCORE_CLIENT_JAR", Path.home() / ".minecraft/versions/26.3/26.3.jar"))
+if "MODELCORE_CLIENT_JAR" not in os.environ and runtime_manifest("26.3").is_file():
+    JAR = Path(json.loads(runtime_manifest("26.3").read_text("utf8")).get("client", JAR))
 _JAVA_HOME = os.environ.get("JAVA_HOME") or os.environ.get("MODELCORE_JAVA_HOME")
 JAVA = Path(_JAVA_HOME or Path.home() / ".jdks/java-25") / "bin"
 TEXT = {"0": "Position", "1": "Color", "2": "UV0", "3": "UV2"}
@@ -22,7 +34,7 @@ IDENTITY = np.eye(4).T.ravel().tolist()
 
 def classpath():
     """Any 1.21.11 LWJGL set works; 26.3 itself ships without GLFW."""
-    spec = json.loads((RUNTIMES / "1.21.11/runtime.json").read_text("utf8"))["classpath"]
+    spec = json.loads(runtime_manifest("1.21.11").read_text("utf8"))["classpath"]
     paths = spec if isinstance(spec, list) else spec.split(os.pathsep)
     return os.pathsep.join(p for p in paths if "lwjgl" in p or "gson" in p)
 

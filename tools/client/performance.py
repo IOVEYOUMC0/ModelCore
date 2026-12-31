@@ -20,6 +20,7 @@ def measure(name, frames=FRAMES):
 
 
 def gui(models, outfits, cards=3):
+    models = scenes.previews(models)
     steps = []
     title = lambda value, items, rows: {"open_container_title": value, "rows": rows, "items": items}
     for scale, width, height in DISPLAYS:
@@ -68,7 +69,12 @@ def main():
     args = parser.parse_args()
     models, outfits = scenes.catalog(args.pack)
     if args.models:
-        models = [m for name in args.models.split(",") for m in models if m["id"] == name]
+        requested = args.models.split(",")
+        available = {m["id"]: m for m in (scenes.previews(models) if args.scene == "gui" else models)}
+        missing = [name for name in requested if name not in available]
+        if missing:
+            parser.error("模型不存在或不支持所选场景: " + ", ".join(missing))
+        models = [available[name] for name in requested]
     steps = {"gui": gui, "world": world}[args.scene](models, outfits)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps({"steps": steps, "options": {"guiScale": "3"}}, ensure_ascii=False), encoding="utf8")

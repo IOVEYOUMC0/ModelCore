@@ -4,6 +4,7 @@ import base64
 import contextlib
 import io
 import json
+import re
 import shutil
 import tempfile
 import unittest
@@ -23,6 +24,7 @@ import make_pack  # noqa: E402
 from make_pack import ARTIFACTS, CATALOG, CORE, FONT, INCLUDE, MANIFEST, MODULE, PACK, REPORT, SPRITES  # noqa: E402
 
 BROKEN = ValueError, KeyError, BadZipFile, OSError, TypeError
+V3 = ROOT / "tests/fixtures/v3"
 DECLARED = """layout(location=0) in vec3 Position;
 layout(location=1) in vec4 Color;
 layout(location=2) in vec2 UV0;
@@ -82,6 +84,18 @@ def rigged(**extra):
     return {**project(), "outliner": [{"name": "g", "uuid": "g", "origin": [0, 0, 0], "children": ["c"]}], **extra}
 
 
+class ShaderManifest(unittest.TestCase):
+    def test_all_local_dependencies_are_packaged(self):
+        root = ROOT / "pack/shaders"
+        actual = {p.relative_to(root).with_suffix("").as_posix() for p in root.rglob("*.glsl")}
+        self.assertEqual(actual, set(make_pack.INCLUDES))
+        self.assertEqual(len(actual), len(make_pack.INCLUDES))
+        for name in make_pack.INCLUDES:
+            source = (root / f"{name}.glsl").read_text("utf8")
+            for dependency in re.findall(r"#include <modelcore:([^>]+)\.glsl>", source):
+                self.assertIn(dependency, actual, name)
+
+
 class Workspace(unittest.TestCase):
     """A temporary checkout: shaders, gallery and optionally the examples."""
 
@@ -95,10 +109,10 @@ class Workspace(unittest.TestCase):
         shutil.copytree(ROOT / "pack/shaders", cls.root / "pack/shaders")
         cls.jar = stub_jar(Path(folder.name) / "client.jar")
         if cls.examples:
-            for name in ("examples", "fashion"):
-                shutil.copytree(ROOT / name, cls.root / name)
+            shutil.copytree(V3 / "examples", cls.root / "examples")
+            shutil.copytree(ROOT / "fashion", cls.root / "fashion")
             for name in ("gallery.json", "courier.json"):
-                shutil.copy(ROOT / "pack" / name, cls.root / "pack" / name)
+                shutil.copy(V3 / "pack" / name, cls.root / "pack" / name)
         else:
             (cls.root / "pack/gallery.json").write_text("[]", "utf8")
 
@@ -127,7 +141,7 @@ class Workspace(unittest.TestCase):
 
 
 class GalleryTest(Workspace):
-    """The published gallery of this repository."""
+    """Keep the v3 gallery as a stable historical fixture."""
 
     examples = True
 
@@ -138,7 +152,8 @@ class GalleryTest(Workspace):
         with contextlib.redirect_stdout(io.StringIO()):
             make_pack.build(cls.root, output=cls.good, jar=cls.jar)
         cls.reports = json.loads((cls.good / REPORT).read_text("utf8"))
-        cls.rows = json.loads((ROOT / "pack/gallery.json").read_text("utf-8-sig"))
+        cls.rows = json.loads((cls.root / "pack/gallery.json").read_text("utf-8-sig"))
+        assert [row["id"] for row in cls.rows] == ["courier", "manta", "lantern"]
 
     def test_artifacts_are_valid(self):
         make_pack.validate_artifacts(self.good)

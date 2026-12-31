@@ -123,6 +123,17 @@ class WordTest(unittest.TestCase):
         self.assertLess(np.linalg.norm(turn(back) - m, axis=(1, 2)).max() / math.sqrt(2), 1.6e-4)     # radians
 
 
+class SupportTest(unittest.TestCase):
+    def test_polar_extrema_survive_directional_reduction(self):
+        # A small protrusion in the middle of a broad face cannot win an oblique projection.
+        corners = np.tile(CORNERS * [10., 10., 39.99], (16, 1))
+        cloud = np.vstack((corners, [[0., 0., -40.], [0., 0., 40.]]))
+        reduced = encode.support(cloud)
+        self.assertLess(len(reduced), len(cloud))
+        self.assertEqual(reduced[:, 2].min(), cloud[:, 2].min())
+        self.assertEqual(reduced[:, 2].max(), cloud[:, 2].max())
+
+
 class PoseTest(unittest.TestCase):
     """Decoded poses against direct evaluation, at random times between the samples."""
 

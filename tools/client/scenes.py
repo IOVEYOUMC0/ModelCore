@@ -18,16 +18,31 @@ POSES, VIEWS = ("待机", "行走", "挥手"), ("斜前", "正面", "侧面", "�
 def catalog(folder):
     """Models and outfits of models.tsv, like Catalog.load."""
     models, outfits = [], [dict(id="none", name="原皮肤", glyph="")]
+    report = folder / "models-report.json"
+    entries = json.loads(report.read_text("utf8")) if report.is_file() else []
+    details = {e["id"]: e.get("capabilities", {}) for e in entries if "kind" not in e}
     for line in (folder / "models.tsv").read_text("utf8").splitlines():
         row = line.split("\t")
         if row[0] == "#outfit":
             outfits.append(dict(id=row[1], name=row[2], glyph=chr(int(row[3], 16))))
         elif line.strip() and not line.startswith("#"):
+            if details and row[0] not in details:
+                raise SystemExit(f"models.tsv 与 models-report.json 不匹配，找不到 {row[0]}")
+            caps = details.get(row[0], {})
+            preview = not details or caps.get("gui") and (not caps.get("clip_page") or caps.get("clip_page_primary"))
             models.append(dict(id=row[0], name=row[1], sprite=row[2], clips=(row + [""])[3].split(","),
-                               blocks=float((row + ["", ""])[4] or 1)))
+                               blocks=float((row + ["", ""])[4] or 1), gui=bool(preview)))
     if not models:
         raise SystemExit(f"{folder / 'models.tsv'} 中没有模型")
     return models, outfits
+
+
+def previews(models):
+    """Mirror Catalog.previews without narrowing the world model list."""
+    selected = [model for model in models if model.get("gui", True)]
+    if not selected:
+        raise SystemExit("没有可用于 GUI 的模型，请检查资源包能力和模型 ID")
+    return selected
 
 
 def short(entry):
@@ -256,6 +271,7 @@ def untouched():
 
 def gui(models, outfits, time=100, only=()):
     """Every GUI carrier once per relevant state. A name in only keeps the scenes which start with it."""
+    models = previews(models)
     steps = []
 
     def scene(name, *actions, before=()):
@@ -339,6 +355,8 @@ def main():
     parser.add_argument("--only", nargs="*", default=[], help="只保留这些前缀的画面")
     args = parser.parse_args()
     steps = {"gui": gui, "world": world}[args.scene](*catalog(args.pack), args.time, args.only)
+    if args.only and not any("screenshot" in step for step in steps):
+        parser.error("没有匹配的截图场景，请核对 --only 和模型能力")
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps({"steps": steps}, ensure_ascii=False), encoding="utf8")
     print(sum("screenshot" in step for step in steps), "张截图，脚本位于", args.output)

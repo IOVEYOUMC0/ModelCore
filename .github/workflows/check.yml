@@ -15,6 +15,8 @@ jobs:
           cache: gradle
       - name: Test Paper 1.21.11 API and Java 21 artifacts
         run: ./gradlew --no-daemon -PpaperBaseline=1.21.11 :modelcore-plugin:check :modelcore-api:check
+      - name: Test default artifacts after Paper 1.21.11
+        run: ./gradlew --no-daemon :modelcore-plugin:check :modelcore-api:check
   java:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -25,7 +27,9 @@ jobs:
           distribution: temurin
           java-version: '25'
           cache: gradle
-      - run: ./gradlew check --no-daemon
+      - run: ./gradlew check :modelcore-plugin:foliaTestJar :modelcore-api:actorProbeJar --no-daemon
+      - name: Rerun Paper 1.21.11 tests with default outputs present
+        run: ./gradlew --no-daemon -PpaperBaseline=1.21.11 :modelcore-plugin:check :modelcore-api:check :modelcore-plugin:foliaTestJar :modelcore-api:actorProbeJar --rerun-tasks
       - name: Exercise the packaged CLI, Composer, API and plugin
         run: |
           java -jar cli/build/libs/ModelCore-CLI.jar build --output build/ci --jobs 2 --cache build/ci-cache
@@ -42,6 +46,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Verify both plugin descriptors, class versions, API isolation and actor examples
+        run: python -B tools/check_runtime_jars.py
+      - name: Check shared QA workspace lifecycle with temporary fixtures
+        run: python -B -m unittest discover -s tests -p test_qa_workspace.py
       - name: Reference decoder regression (development only)
         run: |
           python -m pip install -r requirements.txt

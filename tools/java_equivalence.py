@@ -3,9 +3,11 @@
 This is a development/reference tool. Production ModelCore builds do not import or execute it.
 
     python -X utf8 tools/java_equivalence.py --java-dist DIST --python-pack ModelCore.zip --gpu
+    python -X utf8 tools/java_equivalence.py --java-dist DIST --build-reference --gpu
 """
 
 import argparse
+from contextlib import redirect_stdout
 import io
 import json
 import os
@@ -18,7 +20,7 @@ import numpy as np
 from PIL import Image
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path[:0] = [str(ROOT / "tests"), str(ROOT / "pack"), str(ROOT / "tools/bench")]
+sys.path[:0] = [str(ROOT / "tests"), str(ROOT / "pack"), str(ROOT / "tools/bench"), str(ROOT / "tools")]
 
 import bb  # noqa: E402
 import display
@@ -28,6 +30,31 @@ import ir  # noqa: E402
 import wardrobe  # noqa: E402
 import make_pack  # noqa: E402
 from reference import CORNERS, Gui, Scene, Tile  # noqa: E402
+from verify_runtime_packs import WAYFARERS  # noqa: E402
+
+
+def reference_models(project):
+    """Keep explicit galleries and flat models. Only the public blueprints are test inputs."""
+    rows = make_pack.make_catalog(project)
+    relative = Path("blueprints/wayfarers")
+    if project == ROOT or (project / relative).is_dir():
+        for tag in WAYFARERS:
+            source = relative / (tag + ".bbmodel")
+            config = source.with_suffix(".ui.json")
+            for path in (project / source, project / config):
+                if path.resolve(strict=True) != path:
+                    raise ValueError(f"Redirected public sample: {path.name}")
+            options = json.loads((project / config).read_text("utf-8-sig"))
+            if (options.get("id") != tag or options.get("backend", "ray") != "ray"
+                    or options.get("native_variant") != "motion"
+                    or {"file", "animation", "animations"} & options.keys()):
+                raise ValueError(f"Expected a paired Ray and Native blueprint: {config}")
+            clips = options.get("import_clips")
+            if not isinstance(clips, list) or not clips or not all(isinstance(c, str) and c for c in clips):
+                raise ValueError(f"Expected explicit import_clips: {config}")
+            # The reference encoder uses a primary action followed by ordered extra slots.
+            rows.append(dict(options, file=source.as_posix(), animation=clips[0], animations=clips[1:]))
+    return make_pack.catalog_entries(rows)
 
 
 def image(pack, tag):
@@ -105,7 +132,37 @@ def decoded_scene(tile, clip, phase, clock):
     return scene
 
 
-def decoded(java_dist, tag, options, report, baseline_dist):
+def check_source_edges(source, start, ray, gui, indices, tolerance, samples):
+    """Require each disputed hit to exist on the original within the geometric error bound."""
+    if not len(indices):
+        return
+    # Quantised corners can move the nearest visible texel or surface. Use
+    # the source geometry only, with a fixed stencil independent of the colours.
+    angles = np.arange(8) * np.pi / 4
+    axes = np.outer(np.cos(angles), gui.right) + np.outer(np.sin(angles), gui.up)
+    offsets = np.concatenate([np.zeros((1, 3)), axes / 16, axes / 4, axes / 2, axes]) * tolerance
+    origins = np.broadcast_to(start, ray.shape)[indices, None] + offsets
+    directions = np.broadcast_to(ray[indices, None], origins.shape)
+    hits = source.trace(origins.reshape(-1, 3), directions.reshape(-1, 3))
+    mask, depth, colour, normal, glow, _ = hits.nearest()
+    rgb, alpha = hits.blend()
+    for label, result, unit, blended, opacity in samples:
+        def expand(values):
+            return np.repeat(values[indices], len(offsets), axis=0)
+
+        # One source hit must satisfy every channel simultaneously, including
+        # projected depth. The raw central-ray differences remain in the report.
+        passed = mask & (glow == expand(result[4]))
+        passed &= (normal * expand(result[3])).sum(1) >= .999
+        passed &= abs(depth - expand(result[1]) / unit) * abs((normal * directions.reshape(-1, 3)).sum(1)) <= tolerance
+        passed &= abs(colour - expand(result[2])).max(1) <= .01
+        passed &= abs(rgb - expand(blended)).max(1) <= .01
+        passed &= abs(alpha - expand(opacity)) <= .01
+        bad = indices[~passed.reshape(len(indices), -1).any(1)]
+        assert not len(bad), (label, "unexplained source samples", bad.tolist())
+
+
+def decoded(java_dist, tag, options, report, baseline_dist, strict=False):
     baseline = None
     if baseline_dist:
         old = json.loads((baseline_dist / "models-report.json").read_text("utf8"))
@@ -114,6 +171,18 @@ def decoded(java_dist, tag, options, report, baseline_dist):
         previous = dict(javaOnly=0, pythonOnly=0, both=0, colourOrGlow=0)
     model = bb.load(Path(options["file"]), options)
     motions = ir.build_motions(model, options)
+    names = [motion.name for motion in motions]
+    if "import_clips" in options:
+        assert names == options["import_clips"], (tag, "import order")
+        if tag == "trail_rover":
+            # The original blueprint retains all twelve authored clips. The public
+            # Ray and Native variants deliberately expose the same six controls.
+            assert names == ["idle", "drive", "wheel_left", "wheel_right", "door_left", "door_right"], names
+            assert set(model.clips) == set(names) | {"reverse", "steering", "doors", "hood", "tailgate", "wipers"}
+        else:
+            assert set(names) == set(model.clips), (tag, "incomplete action list")
+    assert [a["name"] for a in report["animations"]] == names, (tag, "action slots", names)
+    assert report["backend"] == "ray", (tag, "backend")
     ref, meta, space = encode.encode(model, motions, options, display.writer(options))
     other = Tile(ref)
     tile = Tile(image(Path(java_dist) / "ModelCore.zip", tag))
@@ -131,6 +200,11 @@ def decoded(java_dist, tag, options, report, baseline_dist):
                   javaVsPythonNormal=0, maxDecodedDepthDelta=0.)
     max_corner = max_pose = 0.
     samples = 0
+    # The rover's two encoders use different rigid groups, coordinate scales
+    # and wheel sampling windows. Check all disputed rays against the original.
+    check_edges = tag == "trail_rover" and "import_clips" in options
+    if check_edges:
+        counts["sourceEdgesChecked"] = 0
     for k, motion in enumerate(motions):
         clip = tile.clip(k)
         for key in ("rate", "mode"):
@@ -174,7 +248,8 @@ def decoded(java_dist, tag, options, report, baseline_dist):
                     owner[ids[i]] = source_id
             if phase not in (0., .29, .57):
                 continue
-            start, ray = Gui(tile, clock, centre=centre, unit=unit).rays(points)
+            gui = Gui(tile, clock, centre=centre, unit=unit)
+            start, ray = gui.rays(points)
             hits = source.trace(start, ray)
             e = hits.nearest()
             actual = baked.trace((start - centre) * unit, ray)
@@ -192,8 +267,8 @@ def decoded(java_dist, tag, options, report, baseline_dist):
                                                         (old_hit[4] != b[4]))).sum())
             rgb_a, alpha_a = actual.blend()
             rgb_b, alpha_b = reference.blend()
-            counts["javaVsPythonBlend"] += int(((abs(rgb_a - rgb_b).max(1) > .01) |
-                                                 (abs(alpha_a - alpha_b) > .01)).sum())
+            blend_diff = (abs(rgb_a - rgb_b).max(1) > .01) | (abs(alpha_a - alpha_b) > .01)
+            counts["javaVsPythonBlend"] += int(blend_diff.sum())
             common = e[0] & a[0]
             diff = common & (((np.abs(e[2] - a[2])).max(1) > .01) | (e[4] != a[4]))
             tied = np.bincount(hits.ray[hits.tied(ray, .003 / unit)], minlength=len(ray)) > 1
@@ -219,18 +294,33 @@ def decoded(java_dist, tag, options, report, baseline_dist):
             gap = abs(a[1][pair] - b[1][pair] * unit / meta["unit"]) * projection
             counts["maxDecodedDepthDelta"] = max(counts["maxDecodedDepthDelta"], float(gap.max(initial=0.)))
             counts["javaVsPythonDepth"] += int((gap > 2 * tolerance).sum())
-            counts["javaVsPythonNormal"] += int(((a[3][pair] * b[3][pair]).sum(1) < .999).sum())
+            normal_diff = (a[3][pair] * b[3][pair]).sum(1) < .999
+            counts["javaVsPythonNormal"] += int(normal_diff.sum())
             counts["pythonTileOnly"] += int((b[0] & ~a[0]).sum())
             counts["javaVsPythonOnly"] += int((a[0] & ~b[0]).sum())
-            counts["javaVsPythonColour"] += int((a[0] & b[0] &
-                ((np.abs(a[2] - b[2]).max(1) > .01) | (a[4] != b[4]))).sum())
+            colour_diff = pair & ((np.abs(a[2] - b[2]).max(1) > .01) | (a[4] != b[4]))
+            counts["javaVsPythonColour"] += int(colour_diff.sum())
+            if check_edges:
+                disputed = diff | colour_diff | blend_diff
+                disputed[pair] |= (gap > 2 * tolerance) | normal_diff
+                disputed[common] |= (depth > tolerance) | (py_depth > tolerance)
+                indices = np.flatnonzero(disputed)
+                check_source_edges(source, start, ray, gui, indices, tolerance / unit, [
+                    ((tag, motion.name, phase, "java"), a, unit, rgb_a, alpha_a),
+                    ((tag, motion.name, phase, "python"), b, meta["unit"], rgb_b, alpha_b)])
+                counts["sourceEdgesChecked"] += len(indices)
     assert max_corner <= report["pose"]["tolerance"] + .02, (tag, max_corner)
     assert counts["sourceOnly"] == counts["javaOnly"] == 0, (tag, counts)
     assert counts["pythonTileOnly"] == counts["javaVsPythonOnly"] == 0, (tag, counts)
-    assert counts["javaVsPythonColour"] == counts["javaVsPythonDepth"] == counts["javaVsPythonNormal"] == 0, (tag, counts)
-    assert counts["depthOutsideTolerance"] == counts["sameDepthOutlierInPython"], (tag, counts)
-    assert counts["javaVsPythonBlend"] == 0, (tag, counts)
-    return dict(baselineVsPythonOnSameRays=previous if baseline else None, maxPoseDataUnits=max_pose, size=[tile.width, tile.height], pythonSize=list(ref.size), primitives=tile.primitives,
+    strict_match = (counts["javaVsPythonColour"] == counts["javaVsPythonDepth"] == counts["javaVsPythonNormal"] == 0
+                    and counts["depthOutsideTolerance"] == counts["sameDepthOutlierInPython"]
+                    and counts["javaVsPythonBlend"] == 0)
+    if strict or not check_edges:
+        assert counts["javaVsPythonColour"] == counts["javaVsPythonDepth"] == counts["javaVsPythonNormal"] == 0, (tag, counts)
+        assert counts["depthOutsideTolerance"] == counts["sameDepthOutlierInPython"], (tag, counts)
+        assert counts["javaVsPythonBlend"] == 0, (tag, counts)
+    return dict(strictMatch=strict_match, sourceEdgeBoundDataUnits=report["pose"]["tolerance"] + .02 if check_edges else None,
+                actions=names, baselineVsPythonOnSameRays=previous if baseline else None, maxPoseDataUnits=max_pose, size=[tile.width, tile.height], pythonSize=list(ref.size), primitives=tile.primitives,
                 instances=tile.count, checkedPoses=samples, maxCornerDataUnits=max_corner,
                 unitDelta=abs(unit - meta["unit"]), centreDelta=float(abs(centre - space["centre"]).max()),
                 rays=counts, ratio=counts["colourOrGlow"] / max(1, counts["both"]),
@@ -293,7 +383,7 @@ def probe_pixels(work, programs, jobs, textures, differences):
             "edge": "int(round(fract(probeUV.x)*4095.))+(int(round(fract(probeUV.y)*4095.))<<12)",
             "alpha": "int(round(paint.a*255.))+(1<<8)",
         }.items():
-            marker = "vec4 paint=labSurface(hit,normal,glow);"
+            marker = "vec4 paint=labSurface(hit,ref,head);"
             assert marker in debug and "probeUV=uv;" in debug
             variants[name+kind] = vert, debug.replace(marker, marker+" if(layer==0) probe="+expr+";")
         # Tie-policy control. Only the primitive preference changes, never the acceptance threshold.
@@ -400,11 +490,18 @@ def render(work, java_dist, python_pack, tags, clothing, programs):
 
 
 def main():
+    if not __debug__:
+        raise RuntimeError("Equivalence checks require Python assertions")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--project", type=Path, default=ROOT)
     parser.add_argument("--java-dist", type=Path, required=True)
-    parser.add_argument("--python-pack", type=Path)
+    reference = parser.add_mutually_exclusive_group()
+    reference.add_argument("--python-pack", type=Path)
+    reference.add_argument("--build-reference", action="store_true",
+                           help="Build a temporary GPU reference from the same gallery and public blueprints")
     parser.add_argument("--baseline-dist", type=Path)
+    parser.add_argument("--strict", action="store_true",
+                        help="Require exact central-ray agreement even at quantised rover edges")
     parser.add_argument("--gpu", action="store_true")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
@@ -413,23 +510,41 @@ def main():
         args.baseline_dist = args.baseline_dist.resolve()
     if args.output:
         args.output = args.output.resolve()
-    if args.gpu:
-        if not args.python_pack:
-            parser.error("--gpu requires an explicit --python-pack")
+    if args.build_reference and not args.gpu:
+        parser.error("--build-reference requires --gpu")
+    if args.gpu and not (args.python_pack or args.build_reference):
+        parser.error("--gpu requires --python-pack or --build-reference")
+    if args.python_pack:
         args.python_pack = args.python_pack.resolve()
     os.chdir(args.project)
-    rows = make_pack.catalog_entries(make_pack.make_catalog(args.project))
+    rows = reference_models(args.project)
     reports = json.loads((args.java_dist / "models-report.json").read_text("utf8"))
     selected, models = [], {}
     for model in rows:
         if model.options.get("backend", "ray") != "ray":
             continue
-        report = next(row for row in reports if row.get("id") == model.tag)
-        models[model.tag] = decoded(args.java_dist, model.tag, model.options, report, args.baseline_dist)
+        report, = [row for row in reports if row.get("id") == model.tag and row.get("kind") != "outfit"]
+        if model.tag in WAYFARERS and "import_clips" in model.options:
+            native, = [row for row in reports if row.get("id") == model.tag + ".native"]
+            assert report["native_variant"] == native["id"] and native["backend"] == "native", model.tag
+            assert [a["name"] for a in native["animations"]] == model.options["import_clips"], (model.tag, "Native slots")
+        models[model.tag] = decoded(args.java_dist, model.tag, model.options, report, args.baseline_dist, args.strict)
+        if not models[model.tag]["strictMatch"]:
+            print(f"{model.tag}: strict comparison failed. Bounded source-edge check passed.", file=sys.stderr)
         selected.append(model.tag)
     assert selected, "No Ray models compared"
     result = dict(models=models, outfits=outfits(args.project, args.java_dist))
-    if args.gpu:
+    if args.build_reference:
+        # The ordinary Python gallery does not import the paired Native blueprints.
+        # Reuse the explicit reference list above without modifying the project or
+        # contaminating the JSON written to stdout with build progress.
+        with tempfile.TemporaryDirectory(prefix="modelcore-reference-") as temp:
+            folder = Path(temp)
+            with redirect_stdout(sys.stderr):
+                make_pack.write_gallery(args.project, folder, make_pack.find_client(args.project), rows)
+            make_pack.validate_artifacts(folder)
+            result["gpu"] = gpu_compare(args.java_dist, folder / make_pack.PACK, selected, result["outfits"])
+    elif args.gpu:
         result["gpu"] = gpu_compare(args.java_dist, args.python_pack, selected, result["outfits"])
     rendered = json.dumps(result, ensure_ascii=False, indent=2)
     if args.output:

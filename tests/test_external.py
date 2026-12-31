@@ -3,16 +3,18 @@
 import json
 import base64
 import io
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "pack"))
+MANTA = ROOT / "tests/fixtures/v3/examples/manta.bbmodel"
+
 import bb
 import external
 from PIL import Image
-
-
-ROOT = Path(__file__).resolve().parent.parent
 
 
 class ExternalImportTest(unittest.TestCase):
@@ -20,7 +22,7 @@ class ExternalImportTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             output = Path(temp)
             result = external.stage(
-                ROOT / "examples/manta.bbmodel",
+                MANTA,
                 output,
                 model_id="external_manta",
                 name="External Manta",
@@ -38,13 +40,13 @@ class ExternalImportTest(unittest.TestCase):
     def test_different_existing_files_need_explicit_force(self):
         with tempfile.TemporaryDirectory() as temp:
             output = Path(temp)
-            external.stage(ROOT / "examples/manta.bbmodel", output,
+            external.stage(MANTA, output,
                            model_id="collision", name="First")
             with self.assertRaisesRegex(ValueError, "--force"):
-                external.stage(ROOT / "examples/manta.bbmodel", output,
+                external.stage(MANTA, output,
                                model_id="collision", name="Second")
             self.assertEqual(json.loads((output / "collision.ui.json").read_text("utf8"))["name"], "First")
-            result = external.stage(ROOT / "examples/manta.bbmodel", output,
+            result = external.stage(MANTA, output,
                                     model_id="collision", name="Second", force=True)
             self.assertEqual(json.loads(result.settings.read_text("utf8"))["name"], "Second")
 
@@ -63,11 +65,11 @@ class ExternalImportTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             output = Path(temp)
             with self.assertRaisesRegex(ValueError, "模型 ID"):
-                external.stage(ROOT / "examples/manta.bbmodel", output, model_id="Bad/ID")
+                external.stage(MANTA, output, model_id="Bad/ID")
             self.assertEqual(list(output.iterdir()), [])
 
     def test_local_texture_and_metadata_are_staged(self):
-        source = json.loads((ROOT / "examples/manta.bbmodel").read_text("utf-8-sig"))
+        source = json.loads(MANTA.read_text("utf-8-sig"))
         encoded = source["textures"][0]["source"].split(",", 1)[1]
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
@@ -99,7 +101,7 @@ class ExternalImportTest(unittest.TestCase):
         from unittest.mock import patch
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
-            source = ROOT / "examples/manta.bbmodel"
+            source = MANTA
             external.stage(source, root, model_id="swap")
             before = {p.name: p.read_bytes() for p in root.iterdir()}
             replace = Path.replace
@@ -126,7 +128,7 @@ class ExternalImportTest(unittest.TestCase):
             source.write_text(json.dumps(sidecar), "utf8")
             output = root / "models"
             result = external.stage(
-                ROOT / "examples/manta.bbmodel",
+                MANTA,
                 output,
                 model_id="sidecar",
                 animation_file=source,
@@ -144,7 +146,7 @@ class ExternalImportTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             output = Path(temp)
             result = external.stage(
-                ROOT / "examples/manta.bbmodel",
+                MANTA,
                 output,
                 model_id="healthy",
                 parameters={"query.health": 20, "query.is_sleeping": 0},

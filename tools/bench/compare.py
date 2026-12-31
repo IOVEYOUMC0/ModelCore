@@ -45,7 +45,7 @@ def tiles(work):
     perf_models.write(work / "models", [name for name, options in MODELS.items() if options is not None])
     out = {}
     for name, options in MODELS.items():
-        source = ROOT / "pack/courier.json" if options is None else work / f"models/{name}.bbmodel"
+        source = ROOT / "tests/fixtures/v3/pack/courier.json" if options is None else work / f"models/{name}.bbmodel"
         image, _, space = make_pack.convert(source, dict(options or {}))
         assets, (lo, hi) = world.assets(name, image.size, space, dict(options or {}))
         sheet = Image.new("RGBA", (ATLAS, ATLAS))
