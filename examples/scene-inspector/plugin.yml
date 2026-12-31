@@ -1,0 +1,12 @@
+name: SceneInspector
+version: '1'
+api-version: '1.21.5'
+main: example.SceneInspector
+depend: [ModelCore]
+commands:
+  inspectrover:
+    permission: sceneinspector.use
+    usage: /inspectrover [door|interior|wheels|all|@handle|@glass|@panel|@mirror] [profile] [two]
+permissions:
+  sceneinspector.use:
+    default: op

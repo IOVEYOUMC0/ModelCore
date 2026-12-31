@@ -1,0 +1,12 @@
+name: FieldProbe
+version: '1'
+api-version: '1.21.5'
+main: example.FieldProbe
+depend: [ModelCore]
+commands:
+  fieldprobe:
+    permission: fieldprobe.test
+    usage: /fieldprobe start model native|ray count still|walk|move|both layout | sample ticks | status | clear
+permissions:
+  fieldprobe.test:
+    default: op

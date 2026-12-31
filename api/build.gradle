@@ -1,0 +1,66 @@
+// Compile third-party callers against the packaged public API. Keep plugin internals,
+// test dependencies and this project's own class directories off their classpath.
+def apiJar = tasks.named('jar', Jar).flatMap { it.archiveFile }
+def callers = tasks.register('compileIntegrationExamples', JavaCompile) {
+    group = 'verification'
+    description = 'Compile the public ModelCore examples for the selected Paper baseline.'
+    source rootProject.fileTree('examples/integration') { include '*.java' }
+    classpath = files(apiJar) + configurations.compileClasspath
+    options.sourcepath = files()
+    destinationDirectory.set(layout.buildDirectory.dir('classes/java/integrationExamples'))
+}
+tasks.named('check') { dependsOn callers }
+
+// Opt-in integration probe. Only example classes go into this test plugin.
+tasks.register('actorProbeJar', Jar) {
+    group = 'verification'
+    archiveFileName = 'ActorProbe.jar'
+    manifest { attributes 'paperweight-mappings-namespace': 'mojang' }
+    destinationDirectory = layout.buildDirectory.dir('examples')
+    from(callers.flatMap { it.destinationDirectory }) {
+        include 'example/ActorProbe*.class', 'example/ModelCoreProbe*.class'
+    }
+    from(rootProject.file('examples/actor/plugin.yml'))
+}
+
+// This optional menu example contains no models or server classes.
+tasks.register('sceneInspectorJar', Jar) {
+    group = 'verification'
+    archiveFileName = 'SceneInspector.jar'
+    manifest { attributes 'paperweight-mappings-namespace': 'mojang' }
+    destinationDirectory = layout.buildDirectory.dir('examples')
+    from(callers.flatMap { it.destinationDirectory }) {
+        include 'example/SceneInspector*.class'
+    }
+    from(rootProject.file('examples/scene-inspector/plugin.yml'))
+}
+
+tasks.register('pressLessonJar', Jar) {
+    group = 'verification'
+    archiveFileName = 'PressLesson.jar'
+    manifest { attributes 'paperweight-mappings-namespace': 'mojang' }
+    destinationDirectory = layout.buildDirectory.dir('examples')
+    from(callers.flatMap { it.destinationDirectory }) {
+        include 'example/SceneExample*.class', 'example/SceneLesson*.class', 'example/PartLabel*.class'
+    }
+    from(rootProject.file('examples/tutorial/plugin.yml'))
+    from(rootProject.file('examples/tutorial/scenes')) { into 'scenes' }
+}
+
+// Explicit, loopback-only QA plugin. Never part of the server or public API JAR.
+tasks.register('fieldProbeJar', Jar) {
+    group = 'verification'
+    archiveFileName = 'FieldProbe.jar'
+    manifest { attributes 'paperweight-mappings-namespace': 'mojang' }
+    destinationDirectory = layout.buildDirectory.dir('examples')
+    from(callers.flatMap { it.destinationDirectory }) { include 'example/FieldProbe*.class' }
+    from(rootProject.file('tools/client/field/plugin.yml'))
+}
+
+// Make the compiled callers available only to the API smoke tests.
+def exampleClasses = files(callers.flatMap { it.destinationDirectory })
+sourceSets.test.compileClasspath += exampleClasses
+sourceSets.test.runtimeClasspath += exampleClasses
+tasks.named('processTestResources') {
+    from(rootProject.file('examples/tutorial/scenes')) { into 'scenes' }
+}

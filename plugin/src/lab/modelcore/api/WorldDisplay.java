@@ -15,6 +15,8 @@ public interface WorldDisplay extends ModelDisplay {
 
     @Override default java.util.List<UUID> entityIds() { return java.util.List.of(entityId()); }
     @Override default double progress() { return playback().progress(); }
+    @Override default DisplayAnimation animation() { return playback().state(); }
+    @Override default boolean finished() { return playback().finished(); }
 
     /** True when ModelCore manages this display directly through packets. */
     default boolean virtual() { return false; }

@@ -1,9 +1,14 @@
+description = 'ModelCore compiles Minecraft models into resource packs and runs animated menus, items and entity displays on Paper.'
+
 def paperBaseline = providers.gradleProperty('paperBaseline').getOrElse('26.3')
 if (!(paperBaseline in ['26.3', '1.21.11']))
     throw new GradleException('paperBaseline must be 26.3 or 1.21.11')
 def java21Paper = paperBaseline == '1.21.11'
 subprojects {
     apply plugin: 'java-library'
+    // Select the baseline before any test or jar provider can be queried.
+    if (java21Paper && name in ['modelcore-plugin', 'modelcore-api'])
+        layout.buildDirectory = file('build/paper-1.21.11')
     sourceSets.main.java.srcDirs = ['src']
     sourceSets.test.java.srcDirs = ['test']
     tasks.withType(JavaCompile).configureEach {
@@ -22,13 +27,19 @@ subprojects {
         testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
     }
     sourceSets.test.java.srcDir rootProject.file('gradle/test')
+    if (name in ['modelcore-plugin','modelcore-api'])
+        sourceSets.test.java.srcDir rootProject.file('gradle/paper-test')
     test {
         useJUnitPlatform()
         workingDir = rootDir
         doFirst { rootProject.layout.buildDirectory.get().asFile.mkdirs() }
         // Scan only this project's compiled tests. Test resources and real fixtures are read at runtime.
         systemProperty 'modelcore.tests', sourceSets.test.java.classesDirectory.get().asFile
-        inputs.files(rootProject.fileTree('examples'), rootProject.fileTree('fashion'),
+        inputs.files(rootProject.fileTree('examples') {
+            // The standalone consumer has its own Gradle daemon and transient locks.
+            exclude '**/.gradle/**', '**/build/**', '**/__pycache__/**'
+        }, rootProject.fileTree('fashion'),
+            rootProject.fileTree('tests/fixtures/v3'),
             rootProject.fileTree('pack') { exclude '**/__pycache__/**' })
         testLogging { events 'failed', 'passed'; exceptionFormat = 'full'; showStandardStreams = true }
     }
@@ -74,17 +85,44 @@ def paper = { p ->
     'io.papermc.paper:paper-api:' + version
 }
 project(':modelcore-api') {
-    if (java21Paper) layout.buildDirectory = file('build/paper-1.21.11')
+    test { systemProperty 'modelcore.paperBaseline', paperBaseline }
     sourceSets.main.java.srcDirs = ['../plugin/src']
     sourceSets.main.java.include 'lab/modelcore/api/**'
     jar { archiveFileName = 'ModelCore-API.jar' }
     dependencies {
         api project(':modelcore-composer')
         compileOnly paper(project)
+        testImplementation paper(project)
+    }
+}
+// Only local publication is configured. The API exposes Composer's Module in
+// its signature, so publish the public dependency beside it under real coordinates.
+configure([project(':modelcore-composer'),project(':modelcore-api')]) {
+    apply plugin: 'maven-publish'
+    group = 'lab.modelcore'
+    version = java21Paper ? '2.6.0-java21' : '2.6.0'
+    java { withSourcesJar(); withJavadocJar() }
+    tasks.withType(Javadoc).configureEach {
+        options.encoding = 'UTF-8'
+        options.addBooleanOption('notimestamp', true)
+        options.addStringOption('Xdoclint:all,-missing', '-quiet')
+    }
+    publishing {
+        publications {
+            library(MavenPublication) {
+                from components.java
+                pom { name = project.name; description = 'ModelCore public library for Paper plugins' }
+            }
+        }
+        repositories {
+            maven {
+                name = 'qa'
+                url = rootProject.file(rootProject.findProperty('modelCoreRepository') ?: 'build/local-maven')
+            }
+        }
     }
 }
 project(':modelcore-plugin') {
-    if (java21Paper) layout.buildDirectory = file('build/paper-1.21.11')
     test { systemProperty 'modelcore.paperBaseline', paperBaseline }
     sourceSets.main.java.exclude 'lab/modelcore/api/**'
     sourceSets { stubs { java.srcDirs = ['stubs'] } }

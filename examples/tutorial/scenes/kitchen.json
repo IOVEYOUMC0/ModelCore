@@ -1,0 +1,37 @@
+{
+  "version": 1,
+  "id": "lesson:kitchen", "duration": 200,
+  "camera": {"yaw": 168.75, "pitch": 30, "zoom": 1.05},
+  "models": {"pot": "soup_lesson"},
+  "parameters": {
+    "fluid_level": {"min": 0, "max": 1, "unit": "fraction"},
+    "temperature": {"min": 20, "max": 100, "unit": "°C"},
+    "pressure": {"min": 0, "max": 120, "unit": "kPa"},
+    "cooking_stage": {"min": 0, "max": 2},
+    "lesson:orbit": {"min": 0, "max": 360, "unit": "deg"}
+  },
+  "timeline": [
+    {"tick": 0, "action": "play", "target": "pot", "clip": "lesson", "duration": 200, "step": "lesson:base"},
+    {"tick": 0, "action": "text", "key": "pot.start", "text": "Stove and stockpot", "zh": "炉灶与汤锅"},
+    {"tick": 20, "action": "text", "step": "lesson:ingredients", "key": "pot.input", "text": "Aim for the arrow", "zh": "按箭头位置放入食材"},
+    {"tick": 20, "action": "camera", "to": [180, 40, 1.23]},
+    {"tick": 60, "action": "text", "step": "lesson:add", "key": "pot.add", "text": "Add vegetables", "zh": "依次投入食材 · 液面升高"},
+    {"tick": 60, "action": "camera", "to": [168.75, 30, 1.05]},
+    {"tick": 60, "action": "parameter", "target": "pot", "key": "fluid_level", "value": 0.25, "duration": 15},
+    {"tick": 75, "action": "parameter", "target": "pot", "key": "fluid_level", "from": 0.25, "value": 0.5, "duration": 15},
+    {"tick": 90, "action": "parameter", "target": "pot", "key": "fluid_level", "from": 0.5, "value": 1, "duration": 15},
+    {"tick": 96, "action": "parameter", "key": "temperature", "value": 100, "duration": 39},
+    {"tick": 100, "action": "parameter", "key": "pressure", "value": 120, "duration": 60, "step": "lesson:heat"},
+    {"tick": 100, "action": "parameter", "key": "cooking_stage", "value": 1},
+    {"tick": 100, "action": "text", "key": "pot.cook", "text": "Watch gauge and bars", "zh": "升温 · 观察表针和进度灯"},
+    {"tick": 120, "action": "parameter", "key": "cooking_stage", "value": 2},
+    {"tick": 120, "action": "item", "target": "pot", "item": "lesson:vegetable_soup"},
+    {"tick": 160, "action": "wait_for_input", "step": "lesson:wait", "key": "pot.wait", "text": "Serve with green dye", "zh": "查看成品 · 绿色染料出锅"},
+    {"tick": 160, "action": "parameter", "key": "temperature", "from": 100, "value": 20, "duration": 10},
+    {"tick": 160, "action": "parameter", "key": "pressure", "from": 120, "value": 0, "duration": 30},
+    {"tick": 160, "action": "parameter", "key": "lesson:orbit", "value": 360, "duration": 40},
+    {"tick": 161, "action": "text", "key": "pot.serve", "text": "Serve the soup", "zh": "出锅 · 环绕观察"},
+    {"tick": 165, "action": "parameter", "target": "pot", "key": "fluid_level", "from": 1, "value": 0.25, "duration": 25},
+    {"tick": 200, "action": "text", "key": "lesson.end", "text": "Click clock to replay", "zh": "全景 · 点击时钟重播"}
+  ]
+}

@@ -10,6 +10,9 @@ public class StandaloneTest {
     @TestFactory
     List<DynamicTest> standalone() throws Exception {
         Path root=Path.of(System.getProperty("modelcore.tests"));
+        // A stale directory from another Paper baseline can exist and still contain valid tests.
+        var loaded=Path.of(StandaloneTest.class.getProtectionDomain().getCodeSource().getLocation().toURI());
+        Assertions.assertTrue(Files.isSameFile(root,loaded),()->"Scanning "+root+" but loaded tests from "+loaded);
         List<DynamicTest> tests=new ArrayList<>();
         try(var paths=Files.walk(root)) {
             for(Path path:paths.filter(p->p.toString().endsWith(".class")).sorted().toList()) {

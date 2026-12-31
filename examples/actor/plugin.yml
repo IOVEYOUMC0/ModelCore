@@ -1,0 +1,12 @@
+name: ActorProbe
+main: example.ActorProbe
+version: '1'
+api-version: '1.21.5'
+depend: [ModelCore]
+commands:
+  actorprobe:
+    permission: actorprobe.use
+    usage: /actorprobe <mob-uuid|stop>
+permissions:
+  actorprobe.use:
+    default: op

@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "id": "lesson:press", "duration": 200,
+  "camera": {"yaw": 157.5, "pitch": 20, "zoom": 1.05},
+  "models": {"machine": "gear_lesson"},
+  "parameters": {
+    "lesson:height": {"min": -5, "max": 0, "unit": "px"},
+    "lesson:input": {"min": 0, "max": 1344, "unit": "deg"},
+    "lesson:output": {"min": -672, "max": 0, "default": 0, "unit": "deg"},
+    "lesson:item": {"min": 0, "max": 1},
+    "lesson:highlight": {"min": 0, "max": 1},
+    "lesson:orbit": {"min": 0, "max": 360, "unit": "deg"}
+  },
+  "timeline": [
+    {"tick": 0, "action": "play", "target": "machine", "clip": "lesson", "duration": 200, "step": "lesson:base"},
+    {"tick": 0, "action": "parameter", "key": "lesson:height", "from": -5, "value": 0, "duration": 20},
+    {"tick": 0, "action": "text", "key": "press.base", "text": "Stone foundation (7 x 7)", "zh": "升起 7×7 石砖地基"},
+    {"tick": 20, "action": "parameter", "key": "lesson:highlight", "value": 1, "step": "lesson:shafts"},
+    {"tick": 20, "action": "text", "key": "press.input", "text": "Yellow shaft = input", "zh": "黄色轴为输入轴"},
+    {"tick": 60, "action": "parameter", "key": "lesson:highlight", "value": 0, "step": "lesson:gears"},
+    {"tick": 60, "action": "parameter", "key": "lesson:input", "value": 1344, "duration": 140},
+    {"tick": 60, "action": "parameter", "key": "lesson:output", "value": -672, "duration": 140},
+    {"tick": 60, "action": "text", "key": "press.ratio", "text": "2:1   +32 / -16 RPM", "zh": "齿轮 2:1  +32 / -16 RPM"},
+    {"tick": 100, "action": "parameter", "key": "lesson:item", "value": 1, "step": "lesson:press"},
+    {"tick": 100, "action": "item", "target": "machine", "item": "lesson:ingot"},
+    {"tick": 100, "action": "text", "key": "press.ram", "text": "The ram forms the ingot", "zh": "压头将原料压成锭"},
+    {"tick": 160, "action": "wait_for_input", "step": "lesson:wait", "key": "press.wait", "text": "Green dye to continue", "zh": "观察传动 · 绿色染料继续"},
+    {"tick": 160, "action": "parameter", "key": "lesson:orbit", "value": 360, "duration": 40},
+    {"tick": 161, "action": "text", "key": "press.view", "text": "Overview", "zh": "环绕观察"},
+    {"tick": 200, "action": "text", "key": "lesson.end", "text": "Click clock to replay", "zh": "全景 · 点击时钟重播"}
+  ]
+}

@@ -1,0 +1,14 @@
+name: PressLesson
+main: example.SceneExample
+version: '1'
+api-version: '1.21.5'
+depend: [ModelCore]
+commands:
+  presslesson:
+    permission: presslesson.use
+    usage: /presslesson [kitchen] <menu|text|world|1|2|8|16|reset|pause|resume|check|stop> or /presslesson [kitchen] world <anchor> [--offset x y z] <description> or /presslesson file <id> or /presslesson sample <key> <value>
+permissions:
+  presslesson.file:
+    default: op
+  presslesson.use:
+    default: op

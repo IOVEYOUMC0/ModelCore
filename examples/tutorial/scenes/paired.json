@@ -1,0 +1,91 @@
+{
+  "version": 1,
+  "id": "workshop:paired",
+  "duration": 80,
+  "models": {
+    "drive": {
+      "model": "workshop:crusher",
+      "viewport": "left"
+    },
+    "output": {
+      "model": "local:crusher",
+      "viewport": "meter"
+    }
+  },
+  "timeline": [
+    {
+      "tick": 0,
+      "action": "play",
+      "step": "lesson:start",
+      "target": "drive",
+      "clip": "working",
+      "from": 0,
+      "to": 1,
+      "duration": 80
+    },
+    {
+      "tick": 0,
+      "action": "play",
+      "target": "output",
+      "clip": "working",
+      "from": 1,
+      "to": 0,
+      "duration": 80
+    },
+    {
+      "tick": 0,
+      "action": "camera",
+      "from": [
+        157.5,
+        20,
+        1
+      ],
+      "to": [
+        202.5,
+        15,
+        1.15
+      ],
+      "duration": 32
+    },
+    {
+      "tick": 8,
+      "action": "highlight",
+      "target": "drive",
+      "anchor": "gear",
+      "color": "#ffce49",
+      "style": "tint"
+    },
+    {
+      "tick": 16,
+      "action": "annotate",
+      "target": "output",
+      "anchor": "gear",
+      "key": "lesson.turn",
+      "text": "Output",
+      "zh": "输出轮"
+    },
+    {
+      "tick": 40,
+      "action": "wait_for_input",
+      "step": "lesson:pause",
+      "key": "lesson.wait",
+      "text": "Compare",
+      "zh": "观察转向"
+    },
+    {
+      "tick": 41,
+      "action": "camera",
+      "from": [
+        202.5,
+        15,
+        1.15
+      ],
+      "to": [
+        180,
+        20,
+        1
+      ],
+      "duration": 39
+    }
+  ]
+}
